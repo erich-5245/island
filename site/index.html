@@ -52,6 +52,7 @@
     <a href="#story">功能</a>
     <a href="#shelf" class="wide-only">Shelf</a>
     <a href="#custom" class="wide-only">個人化</a>
+    <a href="#plugins" class="wide-only">外掛</a>
     <a href="#faq" class="wide-only">常見問題</a>
     <a href="https://github.com/erich-5245/island">GitHub</a>
     <a class="isle-dl" href="#download">下載</a>
@@ -258,6 +259,31 @@
   <img class="custom-shot reveal" src="assets/settings-themes.png" alt="Island 設定視窗：主題頁" loading="lazy">
 </section>
 
+<!-- ───────── Plugins ───────── -->
+<section class="feature plugins" id="plugins">
+  <div class="feature-text reveal">
+    <p class="label">外掛<span class="tag">v0.2 起</span></p>
+    <h2>想要的功能，<br>可以自己加。</h2>
+    <p>Island 的每個功能都是一個模組。用 C# 寫一個新的模組，把資料夾放進外掛資料夾，重新啟動就會出現在島上，不用改 Island 本身。</p>
+    <p>和這版 Island 不相容的外掛不會被載入，設定裡會寫出原因，不會讓 Island 當掉。</p>
+    <p class="plugin-links"><a href="https://github.com/erich-5245/island/blob/main/docs/MODULES.md">外掛開發說明</a> · <a href="https://github.com/erich-5245/island/tree/main/samples/Island.Modules.Countdown">範例：倒數日</a></p>
+  </div>
+  <div class="code-card reveal" aria-label="外掛模組的程式碼範例">
+    <div class="code-path"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>%LOCALAPPDATA%\Island\plugins\Hello\</span></div>
+<pre><code><span class="c">// 標示用哪一版 API 寫的</span>
+[assembly: <span class="t">IslandModuleApi</span>(<span class="t">IslandApi</span>.Version)]
+
+<span class="k">public sealed class</span> <span class="t">HelloModule</span> : <span class="t">IslandModuleBase</span>
+{
+    <span class="k">public override string</span> Id    =&gt; <span class="s">"hello"</span>;
+    <span class="k">public override string</span> Title =&gt; <span class="s">"你好"</span>;
+
+    <span class="k">protected override void</span> OnInitialize()
+        =&gt; SetBadge(<span class="k">new</span> <span class="t">IslandBadge</span>(<span class="s">"Hi"</span>));
+}</code></pre>
+  </div>
+</section>
+
 <!-- ───────── Numbers ───────── -->
 <section class="numbers">
   <div class="numbers-head reveal">
@@ -303,6 +329,10 @@
     <details class="reveal">
       <summary>要怎麼關掉或解除安裝？</summary>
       <p>想暫時關掉：在島上按右鍵 →「結束」。想解除安裝：Windows 設定 →「應用程式」→ 找到 Island → 解除安裝。解除安裝時會順便移除開機啟動，並先問你要不要一起刪掉設定資料。</p>
+    </details>
+    <details class="reveal">
+      <summary>可以自己加功能嗎？</summary>
+      <p>可以（v0.2 起）。用 C# 寫一個模組，把它的資料夾放進 <code>%LOCALAPPDATA%\Island\plugins</code>，重新啟動 Island 就會載入；設定 →「模組」可以打開這個資料夾，也能單獨關掉外掛。外掛和 Island 有一樣的權限，請只安裝你信任的人寫的。寫法見 GitHub 上的<a href="https://github.com/erich-5245/island/blob/main/docs/MODULES.md">外掛開發說明</a>。</p>
     </details>
     <details class="reveal">
       <summary>要錢嗎？</summary>
