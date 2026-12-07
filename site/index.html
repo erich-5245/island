@@ -240,11 +240,28 @@
       <svg viewBox="0 0 24 24"><rect x="3" y="7" width="16" height="10" rx="2"/><path d="M21 10v4M6 10v4M9 10v4"/></svg>
       <h3>電量</h3><p>插上或拔掉電源、電量變低時，都會提醒你。</p>
     </div>
+    <div class="card reveal">
+      <svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>
+      <h3>快速提醒</h3><p>打一句「20 分鐘後 拿衣服」就設好，時間到叮一聲。</p>
+    </div>
+    <div class="card reveal">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4M4 4l16 16"/></svg>
+      <h3>一鍵靜音</h3><p>Ctrl+Alt+M 關掉麥克風，靜音時島上一直提醒你。</p>
+    </div>
+    <div class="card reveal">
+      <svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg>
+      <h3>藍牙耳機</h3><p>耳機連上時顯示電量，快沒電時先說一聲。</p>
+    </div>
+    <div class="card reveal">
+      <svg viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>
+      <h3>網路狀態</h3><p>斷線、恢復、換 Wi-Fi 或 VPN 斷掉時，馬上知道。</p>
+    </div>
   </div>
 
   <div class="keys reveal">
     <div class="key-row"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">I</span><span class="key-desc">隨時叫出島</span></div>
     <div class="key-row"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">1</span>–<span class="kbd">9</span><span class="key-desc">直接切到第幾個捷徑</span></div>
+    <div class="key-row"><span class="kbd">Ctrl</span><span class="kbd">Alt</span><span class="kbd">M</span><span class="key-desc">麥克風靜音 / 取消靜音</span></div>
     <div class="key-row"><span class="kbd kbd-wide">開始</span><span class="key-desc">「開始」按鈕也可以放在島上</span></div>
   </div>
 </section>
@@ -312,7 +329,7 @@
     </details>
     <details class="reveal">
       <summary>會不會上傳我的資料？</summary>
-      <p>不會。Island 沒有帳號，也不收集任何使用資料。只有兩個功能會連網：天氣（向 Open-Meteo 查詢，只送出你選的城市座標）和行事曆（只讀取你自己貼上的 iCal 網址）。不用這兩個功能，它就完全不連網。程式碼都公開在 GitHub 上，可以自己檢查。</p>
+      <p>不會。Island 沒有帳號，也不收集任何使用資料。只有三個功能會連網：天氣（向 Open-Meteo 查詢，只送出你選的城市座標）、行事曆（只讀取你自己貼上的 iCal 網址）和檢查更新（一天一次向 GitHub 查詢最新版本號，不送出任何個人資料）。這三個都可以在設定裡關掉，關掉後它就完全不連網。程式碼都公開在 GitHub 上，可以自己檢查。</p>
     </details>
     <details class="reveal">
       <summary>看影片、玩遊戲時會跑出來擋畫面嗎？</summary>

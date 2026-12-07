@@ -280,6 +280,10 @@ src/
     IIslandActivity.cs           選用:「正在進行的活動」。有活動時預覽改顯示 CreateActivityView;IIslandHost.Announce 可讓膠囊短暫出現
     IslandModuleBase.cs          模組基底類別(SetBadge 會自動通知外殼)
     IslandTheme.cs               主題筆刷資源鍵(Island.Accent 等),模組用 DynamicResource 取用
+    IslandApi.cs                 模組 API 版本(外掛用 [assembly: IslandModuleApi(IslandApi.Version)] 標示)
+    IslandInput.cs               跳出的小輸入框(島不搶焦點,要打字時用它)
+    IslandSettingsUI.cs          設定頁元件(Card、ToggleCard、HotkeyCard、Button、Caption)+ IslandJson(模組設定檔讀寫)
+    IslandHotkey.cs              全域快捷鍵(訊息專用視窗 + RegisterHotKey)、快捷鍵文字解析
   Modules/
     Directory.Build.props        所有模組自動引用 Island.Core
     Island.Modules.Clock/        時間模組:對齊整分鐘的單次計時器;展開畫面顯示大時間 + 日期
@@ -316,6 +320,19 @@ src/
       MediaActivityView.cs       播放中的一排字(預覽、換歌提示)
       SystemVolume.cs            Core Audio IAudioEndpointVolume:系統主音量、靜音、變更通知
       AlbumColor.cs              從封面取代表色(灰階回傳 null)
+    Island.Modules.Update/
+      UpdateModule.cs            一天一次問 GitHub 最新版本(releases/latest),有新版提示一次、Badge「可更新」;UpdateLogic 比較版本
+    Island.Modules.Network/
+      NetworkModule.cs           NetworkStatusChanged + 位址變更 → 去抖動後判斷:斷線(持續 5 秒才算)、恢復、換 Wi-Fi、沒有網際網路、VPN
+    Island.Modules.Mic/
+      MicModule.cs               一鍵靜音(IslandHotkey,預設 Ctrl+Alt+M)、靜音時紅色小圓
+      MicEndpoints.cs            Core Audio 錄音裝置(預設 + 預設通訊)的靜音與變更通知
+    Island.Modules.Reminder/
+      ReminderModule.cs          提醒清單(reminders.json)、單一計時器設到下一個時間點、響鈴一排、剩幾分鐘小圓、提醒分頁
+      ReminderParser.cs          「20 分鐘後 拿衣服」「明天 9:00 繳費」→ 時間 + 內容(含中文數字)
+    Island.Modules.Bluetooth/
+      BluetoothModule.cs         耳機連上 / 斷開提示(名稱 + 電量)、低電量提示與小圓、設定頁
+      BluetoothDevices.cs        DeviceWatcher 看已配對藍牙裝置的 IsConnected;電量從同一個 ContainerId 的 PnP 裝置讀
     Island.Modules.Shelf/
       ShelfModule.cs             清單、拖入/拖出、保存、Badge
       ShelfView.xaml(.cs)        展開畫面:圖示格狀清單、標題列、空白提示

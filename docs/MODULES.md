@@ -127,6 +127,17 @@ dotnet build samples\Island.Modules.Countdown -c Release -p:DeployToIsland=true
 - `Host.SetAccent(顏色)`：設定整個島的強調色
 - `Host.SendToModule("shelf", data)`：把檔案交給別的模組
 
+`Island.Core` 也有幾個現成的小工具（Island 0.3 起），內建模組自己也在用：
+
+| 工具 | 做什麼 |
+|---|---|
+| `IslandInput.Ask(提示, 最大長度, 說明)` | 跳出一個小輸入框讓使用者打字（島本身不搶焦點，不能直接打字），按 Esc 回傳 null |
+| `IslandSettingsUI.Card / ToggleCard / HotkeyCard / Button / Caption` | 設定頁的卡片、開關、快捷鍵輸入、按鈕，外觀和 Island 的設定頁一致 |
+| `IslandJson.Load<T>(路徑)` / `Save(路徑, 值)` | 讀寫自己的設定檔（壞掉時回傳預設值；寫入先寫暫存檔，不會寫壞） |
+| `IslandHotkey` | 全域快捷鍵：`new IslandHotkey(按下時要做的事)`，`Set("Ctrl+Alt+M")` 回傳是否註冊成功 |
+
+用了這些工具的外掛，要裝在 Island 0.3 以上才能載入。
+
 ## 規則
 
 - **所有成員都在 UI 執行緒上被呼叫。** 從背景執行緒（網路、計時器、系統事件）更新畫面或觸發事件，要先 `Host.Dispatcher.BeginInvoke(...)`。`SetBadge` 可以從任何執行緒呼叫。
