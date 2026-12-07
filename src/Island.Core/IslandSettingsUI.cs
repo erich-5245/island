@@ -69,6 +69,54 @@ public static class IslandSettingsUI
         return card;
     }
 
+    /// <summary>
+    /// 快捷鍵卡片:點輸入框後直接按下組合鍵;「停用」清掉。
+    /// apply 收到新的組合(停用時是 "")並回傳是否成功(例如 <see cref="IslandHotkey.Set"/>),失敗時顯示被佔用。
+    /// </summary>
+    public static Border HotkeyCard(string title, string? caption, string? current, Func<string, bool> apply)
+    {
+        string value = current ?? "";
+        var box = new TextBox { Text = Show(value), IsReadOnly = true, Width = 170, TextAlignment = TextAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand };
+        box.SetResourceReference(FrameworkElement.StyleProperty, IslandTheme.SettingsTextBox);
+        var status = Caption("");
+        box.GotKeyboardFocus += (_, _) => box.Text = "請按下組合鍵…";
+        box.LostKeyboardFocus += (_, _) => box.Text = Show(value);
+        box.PreviewKeyDown += (_, e) =>
+        {
+            e.Handled = true;
+            var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+            var text = IslandHotkey.Format(System.Windows.Input.Keyboard.Modifiers, key);
+            if (text is null) return;   // 還在按修飾鍵
+            if (apply(text))
+            {
+                value = text;
+                status.Text = $"已設定為 {text}。";
+            }
+            else
+            {
+                apply(value);   // 換回原本的
+                status.Text = $"{text} 已經被其他程式使用,換一組試試。";
+            }
+            box.Text = Show(value);
+            System.Windows.Input.Keyboard.ClearFocus();
+        };
+        var clear = Button("停用", () =>
+        {
+            apply("");
+            value = "";
+            box.Text = Show(value);
+            status.Text = "快捷鍵已停用。";
+        });
+        clear.Margin = new Thickness(8, 0, 0, 0);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { box, clear } };
+
+        var card = Card(title, caption, row);
+        ((Panel)((Grid)card.Child).Children[0]).Children.Add(status);
+        return card;
+
+        static string Show(string v) => v.Length == 0 ? "(未設定)" : v;
+    }
+
     /// <summary>開關卡片。</summary>
     public static Border ToggleCard(string title, string? caption, bool value, Action<bool> changed)
     {
