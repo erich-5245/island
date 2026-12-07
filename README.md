@@ -64,6 +64,8 @@
 - **一般使用者權限**:開機啟動寫在 `HKCU\...\Run`,全部資料在 `%LOCALAPPDATA%\Island`。
 - **測試**:194 個 xUnit 測試涵蓋純邏輯(視窗分組、行事曆解析、顏色計算、設定正規化、匯入匯出…)。
 
+- **可以裝外掛**:自己寫的模組編譯成 dll,放進 `%LOCALAPPDATA%\Island\plugins` 就會載入,不用改 Island。用 API 版本號檢查相容性,不相容的外掛會在設定裡說明原因,不會讓 Island 當掉。寫法見 [docs/MODULES.md](docs/MODULES.md)。
+
 詳細的操作說明、架構、效能量測和驗收紀錄在 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ## 從原始碼建置

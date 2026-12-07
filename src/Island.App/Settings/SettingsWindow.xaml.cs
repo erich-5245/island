@@ -276,16 +276,41 @@ public partial class SettingsWindow : Window
         var p = new StackPanel();
         p.Children.Add(Caption("關掉的模組不會載入(也不會佔分頁)。重新啟動後套用。"));
         p.Children.Add(new Border { Height = 10 });
-        foreach (var (id, title, defaultOn) in ModuleLoader.Discovered.OrderBy(d => OrderIndex(d.Id)))
+        foreach (var (id, title, defaultOn, plugin) in ModuleLoader.Discovered.OrderBy(d => d.PluginFile is not null).ThenBy(d => OrderIndex(d.Id)))
         {
             bool enabled = ModuleLoader.IsEnabled(_settings, id, defaultOn);
-            p.Children.Add(ToggleCard(title, defaultOn ? id : $"{id} · 預設關閉", enabled, on =>
+            var caption = plugin is null ? id : $"外掛 · {id} · {System.IO.Path.GetRelativePath(ModuleLoader.PluginDirectory, plugin)}";
+            if (!defaultOn) caption += " · 預設關閉";
+            p.Children.Add(ToggleCard(title, caption, enabled, on =>
             {
                 ModuleLoader.SetEnabled(_settings, id, defaultOn, on);
                 Save();
                 NeedRestart();
             }));
         }
+
+        p.Children.Add(Section("外掛"));
+        p.Children.Add(Caption("把別人做的模組(整個資料夾)放進外掛資料夾,重新啟動 Island 就會出現在上面。只安裝你信任的外掛:它和 Island 有一樣的權限。"));
+        foreach (var problem in ModuleLoader.Problems)
+        {
+            var text = new StackPanel();
+            var head = new TextBlock { Text = $"沒有載入:{problem.File}", Style = (Style)FindResource(IslandTheme.SettingsTitleText) };
+            head.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x8A));
+            text.Children.Add(head);
+            text.Children.Add(new TextBlock { Text = problem.Message, Style = (Style)FindResource(IslandTheme.SettingsCaptionText), TextWrapping = TextWrapping.Wrap });
+            p.Children.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = text, Padding = new Thickness(14, 10, 14, 10) });
+        }
+        var open = new Button { Content = "打開外掛資料夾", Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Style = (Style)FindResource(IslandTheme.SettingsButton) };
+        open.Click += (_, _) =>
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(ModuleLoader.PluginDirectory);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{ModuleLoader.PluginDirectory}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex) { IslandDialog.Show(this, $"打不開外掛資料夾:{ex.Message}"); }
+        };
+        p.Children.Add(open);
         return p;
 
         int OrderIndex(string id)

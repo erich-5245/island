@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Island 外掛範例:倒數日。說明在 docs/MODULES.md。
+
+    外掛就是一個 class library:
+    - 組件名稱必須是 Island.Modules.<名稱>(Island 只載入這種名字的 dll)
+    - 引用 Island.Core,但「不要」把 Island.Core.dll 複製到輸出(Private=false),一律用 Island 自己的那份
+    - 用 [assembly: IslandModuleApi(IslandApi.Version)] 標示 API 版本(見 CountdownModule.cs 最上面)
+
+    建置後直接裝進自己的 Island:
+      dotnet build samples\Island.Modules.Countdown -c Release -p:DeployToIsland=true
+    會複製到 %LOCALAPPDATA%\Island\plugins\Countdown\,重新啟動 Island 就會載入。
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Island.Modules.Countdown</AssemblyName>
+    <RootNamespace>Island.Modules.Countdown</RootNamespace>
+    <!-- 外掛自己帶的相依套件(NuGet)也要一起複製到輸出,Island 會從外掛資料夾載入 -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <PluginName>Countdown</PluginName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      在這個 repo 裡:直接引用原始碼專案。
+      在 repo 外面開發:改成引用已安裝的 Island 裡的 Island.Core.dll,例如
+        <Reference Include="Island.Core">
+          <HintPath>$(LOCALAPPDATA)\Programs\Island\Island.Core.dll</HintPath>
+          <Private>false</Private>
+        </Reference>
+    -->
+    <ProjectReference Include="..\..\src\Island.Core\Island.Core.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <!-- -p:DeployToIsland=true:建置後複製到 %LOCALAPPDATA%\Island\plugins\<PluginName> -->
+  <Target Name="DeployToIsland" AfterTargets="Build" Condition="'$(DeployToIsland)' == 'true'">
+    <PropertyGroup>
+      <PluginDir>$(LOCALAPPDATA)\Island\plugins\$(PluginName)</PluginDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <!-- Island.Core 和 Windows SDK 投影 Island 本身就有,不用複製 -->
+      <PluginFiles Include="$(OutDir)**\*" Exclude="$(OutDir)Island.Core.*;$(OutDir)Microsoft.Windows.SDK.NET.dll;$(OutDir)WinRT.Runtime.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginFiles)" DestinationFiles="@(PluginFiles->'$(PluginDir)\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="已複製到 $(PluginDir),重新啟動 Island 後載入" />
+  </Target>
+
+</Project>

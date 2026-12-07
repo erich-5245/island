@@ -335,6 +335,8 @@ src/
 
 外殼程式碼裡完全沒有出現 `ClockModule` 或 `ShelfModule`。
 
+**外掛模組**：`ModuleLoader` 也會掃描 `%LOCALAPPDATA%\Island\plugins\` 和它下一層子資料夾的 `Island.Modules.*.dll`。每個外掛 dll 有自己的 `AssemblyLoadContext`：外掛自己帶的相依套件從它的資料夾載入，`Island.Core` 和 .NET / WPF 一律用外殼的那份。外掛必須用 `[assembly: IslandModuleApi(IslandApi.Version)]` 標示 API 版本，版本不相容、ID 重複、載入或初始化失敗都不會載入，原因顯示在設定 →「模組」的「外掛」區塊。寫外掛的說明在 [MODULES.md](MODULES.md)，範例在 `samples/Island.Modules.Countdown`（不會打包進安裝程式）。
+
 ### 新增模組
 
 ```powershell
