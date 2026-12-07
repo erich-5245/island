@@ -67,7 +67,7 @@ public sealed class TodoModule : IslandModuleBase, IIslandCompact
 
     public void PromptAdd()
     {
-        var text = TodoInputWindow.Ask();
+        var text = IslandInput.Ask("新增待辦,按 Enter", TodoList.MaxLength);
         if (text is null) return;
         if (_list.Add(text) is not null) Changed();
     }
@@ -226,67 +226,3 @@ internal sealed class TodoView : Grid
     }
 }
 
-/// <summary>新增待辦的小輸入框(深色、置頂、Enter 新增、Esc 或點別的地方取消)。</summary>
-internal sealed class TodoInputWindow : Window
-{
-    private readonly TextBox _box;
-    private string? _result;
-    private bool _closing;
-
-    private TodoInputWindow()
-    {
-        WindowStyle = WindowStyle.None;
-        AllowsTransparency = true;
-        Background = Brushes.Transparent;
-        ResizeMode = ResizeMode.NoResize;
-        ShowInTaskbar = false;
-        Topmost = true;
-        SizeToContent = SizeToContent.Height;
-        Width = 360;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        var area = SystemParameters.WorkArea;
-        Left = area.Left + (area.Width - Width) / 2;
-        Top = area.Top + 70;
-
-        _box = new TextBox
-        {
-            FontSize = 14,
-            Foreground = Brushes.White,
-            CaretBrush = Brushes.White,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            MaxLength = TodoList.MaxLength,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        var hint = new TextBlock { Text = "新增待辦,按 Enter", FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x77)), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
-        _box.TextChanged += (_, _) => hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var grid = new Grid { Children = { hint, _box } };
-        var frame = new Border
-        {
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(14, 10, 14, 10),
-            Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E)),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3C)),
-            BorderThickness = new Thickness(1),
-            Child = grid,
-        };
-        Content = frame;
-
-        _box.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter) { _result = _box.Text; Close(); }
-            else if (e.Key == Key.Escape) Close();
-        };
-        Closing += (_, _) => _closing = true;
-        Deactivated += (_, _) => { if (IsLoaded && !_closing) Close(); };
-        Loaded += (_, _) => { Activate(); _box.Focus(); Keyboard.Focus(_box); };
-    }
-
-    /// <summary>顯示輸入框,回傳輸入的文字;取消回傳 null。</summary>
-    public static string? Ask()
-    {
-        var w = new TodoInputWindow();
-        w.ShowDialog();
-        return string.IsNullOrWhiteSpace(w._result) ? null : w._result;
-    }
-}

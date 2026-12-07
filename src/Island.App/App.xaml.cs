@@ -19,11 +19,13 @@ public partial class App : Application
         var clock = System.Diagnostics.Stopwatch.StartNew();
         InstallErrorHandlers();
 
-        // 單一執行個體:已經有一個在跑就直接結束
+        // 單一執行個體:已經有一個在跑,就請它打開設定視窗(例如從開始功能表再點一次),這個直接結束
         _singleInstance = new Mutex(initiallyOwned: true, MutexName, out bool createdNew);
         if (!createdNew)
         {
-            Log.Write($"pid={Environment.ProcessId}:已經有一個 Island 在執行,這個直接結束");
+            var page = SettingsPageArg(e.Args);
+            Log.Write($"pid={Environment.ProcessId}:已經有一個 Island 在執行,請它打開設定{(page is null ? "" : $"({page})")}後結束");
+            SecondLaunch.Signal(page);
             _singleInstance.Dispose();
             _singleInstance = null;
             Shutdown();
@@ -50,7 +52,20 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
         if (settings.IsFirstRun) window.OpenSettings("歡迎");   // 第一次使用:歡迎頁(選城市、挑主題)
+        else if (SettingsPageArg(e.Args) is { } page) window.OpenSettings(page.Length == 0 ? null : page);
+        SecondLaunch.Listen(page => Dispatcher.BeginInvoke(() => window.OpenSettings(string.IsNullOrEmpty(page) ? null : page)));
         Log.Write($"啟動完成:模組 {modulesAt} ms、視窗 {clock.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>
+    /// 命令列 <c>--settings [頁面名稱]</c>:打開設定(例如 <c>Island.exe --settings 更新</c>)。
+    /// 沒有這個參數回傳 null;有參數沒頁名回傳 ""。
+    /// </summary>
+    private static string? SettingsPageArg(string[] args)
+    {
+        int i = Array.FindIndex(args, a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase));
+        if (i < 0) return null;
+        return i + 1 < args.Length ? args[i + 1] : "";
     }
 
     /// <summary>
