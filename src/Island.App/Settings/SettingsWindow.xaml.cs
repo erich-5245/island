@@ -66,6 +66,8 @@ public partial class SettingsWindow : Window
                    ?? Nav.Children.OfType<RadioButton>().First(r => (string)r.Content == "一般");
         if (item.IsChecked == true) Show((string)item.Content);
         else item.IsChecked = true;
+        // 選單在下面看不到時捲過去(視窗剛開時還沒排版,等排完再捲)
+        Dispatcher.BeginInvoke(() => item.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void Show(string title)

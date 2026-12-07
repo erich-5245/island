@@ -45,10 +45,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 左側選單 -->
-        <StackPanel x:Name="Nav" Grid.RowSpan="2" Margin="12,16,8,12">
-            <TextBlock Text="Island" FontSize="18" FontWeight="SemiBold" Margin="12,0,0,14" />
-        </StackPanel>
+        <!-- 左側選單(模組頁一多就會超出視窗高度,所以可以捲動) -->
+        <ScrollViewer Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="0,0,2,0">
+            <StackPanel x:Name="Nav" Margin="12,16,6,12">
+                <TextBlock Text="Island" FontSize="18" FontWeight="SemiBold" Margin="12,0,0,14" />
+            </StackPanel>
+        </ScrollViewer>
 
         <!-- 內容 -->
         <ScrollViewer x:Name="Scroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">

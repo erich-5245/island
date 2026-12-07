@@ -323,6 +323,53 @@ public partial class MainWindow : Window, IShellController
         BadgeStrip.Children.Clear();
         foreach (var badge in _modules.Select(m => m.Badge).OfType<IslandBadge>())
             BadgeStrip.Children.Add(CreateBadgeView(badge));
+        FitPeekWidth();
+    }
+
+    // ── 一排太擠時自動加寬 ──────────────────────────────
+    // 一排是「左(日期) | 中(時間) | 右(各模組小提示)」,中間置中、左右等寬。
+    // 小提示一多(天氣、Shelf、可更新、提醒…)就會和時間疊在一起,所以依內容算出需要的寬度:
+    // 比設定的寬度寬就自動加寬,內容變少再縮回設定值。以 20px 為一階,避免時間每分鐘變一點點寬就跟著抖。
+
+    private const double PeekWidthStep = 20;
+    private const double MaxAutoPeekWidth = 900;
+
+    /// <summary>一排放得下所有內容所需的寬度(含左右內距與邊框)。</summary>
+    private double PeekWidthNeeded()
+    {
+        var unlimited = new Size(double.PositiveInfinity, Math.Max(1, _collapsedSize.Height - 2));
+        double Measure(FrameworkElement e)
+        {
+            if (e.Visibility == Visibility.Collapsed) return 0;
+            e.Measure(unlimited);
+            return e.DesiredSize.Width;
+        }
+        double left = Measure(LeftPeek), center = Measure(CenterSlot), right = Measure(BadgeStrip);
+        const double gap = 12;   // 時間和兩邊之間至少留這麼多
+        return 2 * (Math.Max(left, right) + gap) + center + CollapsedLayer.Margin.Left + CollapsedLayer.Margin.Right + 2;
+    }
+
+    /// <summary>重新計算一排的寬度;變了就套用(正在顯示一排時用動畫)。</summary>
+    private void FitPeekWidth()
+    {
+        if (_settings is null || _collapsedSize.Height <= 0) return;
+        double needed = Math.Ceiling(PeekWidthNeeded() / PeekWidthStep) * PeekWidthStep;
+        double width = Math.Min(Math.Max(_settings.PeekWidth, needed), Math.Max(_settings.PeekWidth, MaxAutoPeekWidth));
+        if (Math.Abs(width - _peekSize.Width) < 0.5) return;
+        bool wider = width > _peekSize.Width;
+        _peekSize = new Size(width, _collapsedSize.Height);
+        HotZone.Width = HotZoneBaseWidth;
+        if (!IsLoaded) return;   // 還沒顯示:載入時會用新的寬度決定視窗大小
+        // 變寬:先把視窗加大再長;變窄:先縮膠囊,動畫結束後視窗再跟著縮
+        if (wider) UseBigWindow(_bigWindow, force: true);
+        bool showing = _surface is Surface.Peek or Surface.Announce && ExpandedLayer.Visibility != Visibility.Visible;
+        if (showing) AnimateSize(_peekSize, PeekDuration, new CubicEase { EasingMode = EasingMode.EaseOut });
+        if (!wider)
+        {
+            if (showing) Dispatcher.InvokeAsync(async () => { await Task.Delay(300); UseBigWindow(_bigWindow, force: true); });
+            else UseBigWindow(_bigWindow, force: true);
+        }
+        Log.Write($"一排寬度自動調整為 {width}(設定 {_settings.PeekWidth})");
     }
 
     private UIElement CreateBadgeView(IslandBadge badge)
@@ -681,6 +728,7 @@ public partial class MainWindow : Window, IShellController
         CollapsedLayer.Height = _collapsedSize.Height - 2;              // 扣掉 1px 邊框
         ExpandedLayer.Width = _expandedSize.Width - 2;                  // 固定為展開尺寸,放大時像揭開
         ExpandedLayer.Height = _expandedSize.Height - 2;
+        FitPeekWidth();
     }
 
     // ── 快捷鍵 ──────────────────────────────────────────

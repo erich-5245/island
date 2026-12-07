@@ -151,7 +151,7 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- 左側只在滑鼠移過去(預覽)時淡入,例如日期 -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <StackPanel x:Name="LeftPeek" Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <!-- 開始(設定選「一排的左邊」時):和日期一起淡入淡出 -->
                         <Button x:Name="PeekStartButton" Style="{StaticResource IconButton}" ToolTip="開始"
                                 ContentTemplate="{StaticResource StartGlyph}" Content="" Margin="-6,0,4,0"
