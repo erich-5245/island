@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     自動測試:只測純邏輯(不開視窗、不碰系統設定),幾秒內跑完。
@@ -26,6 +26,7 @@
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Shelf\Island.Modules.Shelf.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Weather\Island.Modules.Weather.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Timer\Island.Modules.Timer.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Notify\Island.Modules.Notify.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Media\Island.Modules.Media.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Links\Island.Modules.Links.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Update\Island.Modules.Update.csproj" />

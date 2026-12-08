@@ -62,7 +62,7 @@ internal sealed class IslandSettings
     /// 滑鼠移過去時「即時狀態」的優先順序:第一個有活動的放中間長條,
     /// 其餘有東西可看的(最多兩個)放左右小圓。沒列出的模組排在後面。
     /// </summary>
-    public List<string> LiveOrder { get; set; } = ["media", "timer", "reminder", "calendar", "privacy", "mic", "network", "downloads", "battery", "bluetooth", "weather", "shelf", "todo", "links", "sysmon"];
+    public List<string> LiveOrder { get; set; } = ["media", "timer", "reminder", "notify", "calendar", "privacy", "mic", "network", "downloads", "battery", "bluetooth", "weather", "shelf", "todo", "links", "sysmon"];
 
     /// <summary>不要放進小圓的模組 Id(例如 ["shelf"])。</summary>
     public List<string> LiveHidden { get; set; } = [];

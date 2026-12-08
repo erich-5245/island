@@ -57,6 +57,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Island.Modules.Reminder", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Island.Modules.Bluetooth", "src\Modules\Island.Modules.Bluetooth\Island.Modules.Bluetooth.csproj", "{2181586C-F66C-4DA5-9DE2-32BF759C8690}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Island.Modules.Notify", "src\Modules\Island.Modules.Notify\Island.Modules.Notify.csproj", "{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -343,6 +345,18 @@ Global
 		{2181586C-F66C-4DA5-9DE2-32BF759C8690}.Release|x64.Build.0 = Release|Any CPU
 		{2181586C-F66C-4DA5-9DE2-32BF759C8690}.Release|x86.ActiveCfg = Release|Any CPU
 		{2181586C-F66C-4DA5-9DE2-32BF759C8690}.Release|x86.Build.0 = Release|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Debug|x64.Build.0 = Debug|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Debug|x86.Build.0 = Debug|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Release|x64.ActiveCfg = Release|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Release|x64.Build.0 = Release|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Release|x86.ActiveCfg = Release|Any CPU
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -371,5 +385,6 @@ Global
 		{31B2A3C8-6200-4738-BBF3-2FA6FC24E97B} = {CA253913-39DE-BFD0-C9A3-4B7EC6FBDF17}
 		{713E3F5D-74DB-431A-A71E-508D74F5ED6B} = {CA253913-39DE-BFD0-C9A3-4B7EC6FBDF17}
 		{2181586C-F66C-4DA5-9DE2-32BF759C8690} = {CA253913-39DE-BFD0-C9A3-4B7EC6FBDF17}
+		{6DF8FD59-1DC2-46D2-B054-5D8F6C6A8157} = {CA253913-39DE-BFD0-C9A3-4B7EC6FBDF17}
 	EndGlobalSection
 EndGlobal
