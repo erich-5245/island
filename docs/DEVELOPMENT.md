@@ -439,6 +439,18 @@ public sealed class XxxModule : IslandModuleBase
 | 開機啟動 | `HKCU\...\Run`,值為 `"Island.exe 完整路徑"`。 |
 | 螢幕熱插拔 | `WM_DISPLAYCHANGE`、`WM_DPICHANGED`、`SystemEvents.DisplaySettingsChanged`、睡眠喚醒 → 400 ms 去抖動後定位,1.5 秒後再確認一次。拔掉外接螢幕時 Windows 會把筆電螢幕改成主螢幕,`"primary"` 模式自然會跟過去。 |
 
+## 記憶體回收(0.3.2,2026-12-08,Release 建置,2560×1440 @125%,19 個模組)
+
+設定視窗第一次打開時會建立十幾頁畫面,關掉後 .NET 不會主動把那些記憶體還給系統。`Infrastructure/MemoryTrim.cs` 在設定視窗關閉 3 秒後、島從展開收起 30 秒後(最多 5 分鐘一次)做一次壓縮式 GC,再用 `SetProcessWorkingSetSizeEx(-1, -1)` 把閒置分頁移出工作集。
+
+| 情況 | 沒有回收 | 有回收 |
+|---|---|---|
+| 剛啟動、閒置 45 秒(Private Bytes) | 55.6 MB | 54.8 MB |
+| 打開設定 → 關掉(Private Bytes) | 77.7 MB | **57.5 MB** |
+| 打開設定 → 關掉(Working Set) | 179.5 MB | **14.5 MB** |
+
+同時試過、但沒有效果所以沒採用的做法(Private Bytes 都在 55–56 MB,和預設一樣):關掉背景 GC(`gcConcurrent=0`)、縮小 gen0(`GCgen0size=4MB`)、`GCConserveMemory=7`、關掉 `TieredPGO`;ReadyToRun 預先編譯反而多 4 MB。dotnet-counters 顯示 .NET 物件只佔約 3 MB(GC 已認可約 8.6 MB),其餘是 WPF 算圖、字型快取、WinRT / COM 元件等原生記憶體,調 GC 參數影響不到。
+
 ## 效能量測(2026-11-22,Release 建置,16 執行緒 CPU,1920×1080 @100%)
 
 ### 正在播放(Chrome 播放 YouTube)

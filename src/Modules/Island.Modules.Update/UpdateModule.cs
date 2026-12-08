@@ -160,6 +160,14 @@ public sealed class UpdateModule : IslandModuleBase, IIslandActivity, IIslandSet
     public FrameworkElement CreateSettingsView()
     {
         var p = new StackPanel();
+        FillMain(p);
+        return p;
+    }
+
+    /// <summary>「更新」頁本身;按「版本紀錄」換成版本紀錄,按「← 返回」再換回來。</summary>
+    private void FillMain(StackPanel p)
+    {
+        p.Children.Clear();
         _status = IslandSettingsUI.Caption(StatusText());
         _actions = new StackPanel { Orientation = Orientation.Horizontal };
         RefreshActions();
@@ -173,8 +181,20 @@ public sealed class UpdateModule : IslandModuleBase, IIslandActivity, IIslandSet
                 IslandJson.Save(_file, _options);
                 Schedule();
             }));
+        p.Children.Add(IslandSettingsUI.Card("版本紀錄", "每一版新增和改善了什麼。",
+            IslandSettingsUI.Button("查看 →", () => FillChangelog(p))));
         p.Children.Add(IslandSettingsUI.Caption("更新方式:下載新版安裝程式直接執行,會自動關掉舊版、保留設定。"));
-        return p;
+    }
+
+    private void FillChangelog(StackPanel p)
+    {
+        p.Children.Clear();
+        var back = IslandSettingsUI.Button("← 返回", () => FillMain(p));
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        back.Margin = new Thickness(0, 0, 0, 12);
+        p.Children.Add(back);
+        p.Children.Add(ChangelogView.Build(Current));
+        back.Dispatcher.BeginInvoke(() => back.BringIntoView(), DispatcherPriority.Loaded);   // 捲回最上面
     }
 
     private void RefreshActions()

@@ -1,7 +1,12 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <RootNamespace>Island.Modules.Update</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 版本紀錄:repo 根目錄的 CHANGELOG.md 編進 dll,設定 →「更新」→「版本紀錄」不用連網路 -->
+    <EmbeddedResource Include="..\..\..\CHANGELOG.md" LogicalName="CHANGELOG.md" Link="CHANGELOG.md" />
+  </ItemGroup>
 
 </Project>

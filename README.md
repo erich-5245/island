@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>下載最新版</b></a> ·
+  <a href="CHANGELOG.md">版本紀錄</a> ·
   <a href="docs/DEVELOPMENT.md">開發文件</a>
 </p>
 
@@ -66,7 +67,7 @@
 - **不搶焦點的置頂視窗**:分層 + `WS_EX_NOACTIVATE` 視窗,依螢幕 DPI 定位,螢幕熱插拔、全螢幕偵測(影片、遊戲、簡報時自動讓開)。
 - **動畫不抖動**:延伸列的寬度先預留在視窗裡、用整數寬度做動畫,避免分層視窗邊改大小邊算圖造成的抽動。
 - **一般使用者權限**:開機啟動寫在 `HKCU\...\Run`,全部資料在 `%LOCALAPPDATA%\Island`。
-- **測試**:288 個 xUnit 測試涵蓋純邏輯(視窗分組、行事曆解析、提醒時間解析、顏色計算、設定正規化、匯入匯出…)。
+- **測試**:290 個 xUnit 測試涵蓋純邏輯(視窗分組、行事曆解析、提醒時間解析、顏色計算、設定正規化、匯入匯出…)。
 
 - **可以裝外掛**:自己寫的模組編譯成 dll,放進 `%LOCALAPPDATA%\Island\plugins` 就會載入,不用改 Island。用 API 版本號檢查相容性,不相容的外掛會在設定裡說明原因,不會讓 Island 當掉。寫法見 [docs/MODULES.md](docs/MODULES.md)。
 
