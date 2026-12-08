@@ -622,6 +622,7 @@ public partial class MainWindow : Window, IShellController
         _dragInside = false;
         NotifyExpand(_active, false);
         ScheduleShrink();
+        MemoryTrim.Schedule(Dispatcher, TimeSpan.FromSeconds(30));   // 展開過的畫面收起來後,把多用的記憶體還回去
     }
 
     /// <summary>展開面板縮回一排(或小膠囊),島仍然看得到時使用。</summary>
@@ -1269,7 +1270,7 @@ public partial class MainWindow : Window, IShellController
     {
         public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(
             nameof(Value), typeof(double), typeof(StripWidth),
-            new PropertyMetadata(0.0, (d, e) => ((StripWidth)d).Changed?.Invoke((double)e.NewValue)));
+            new PropertyMetadata(0.0, (d, e) => ((StripWidth)d).OnValue?.Invoke((double)e.NewValue)));
 
         public double Value
         {
@@ -1277,7 +1278,7 @@ public partial class MainWindow : Window, IShellController
             set => SetValue(ValueProperty, value);
         }
 
-        public Action<double>? Changed;
+        public Action<double>? OnValue;
         protected override Freezable CreateInstanceCore() => new StripWidth();
     }
 
@@ -1288,7 +1289,7 @@ public partial class MainWindow : Window, IShellController
         if (_stripWidths.TryGetValue(circle, out var w)) return w;
         w = new StripWidth { Value = _collapsedSize.Height };
         bool left = ReferenceEquals(circle, LeftCircle);
-        w.Changed = v =>
+        w.OnValue = v =>
         {
             double width = Math.Max(_collapsedSize.Height, Math.Round(v));
             double extra = width - _collapsedSize.Height;
@@ -1307,7 +1308,7 @@ public partial class MainWindow : Window, IShellController
         {
             proxy.BeginAnimation(StripWidth.ValueProperty, null);
             proxy.Value = width;
-            proxy.Changed?.Invoke(width);   // 值沒變時也要把 Width / Margin 設回來
+            proxy.OnValue?.Invoke(width);   // 值沒變時也要把 Width / Margin 設回來
             return;
         }
         double from = proxy.Value;
@@ -1516,7 +1517,12 @@ public partial class MainWindow : Window, IShellController
         }
         Log.Write($"打開設定視窗{(page is null ? "" : $"({page})")}");
         _settingsWindow = new Settings.SettingsWindow(_settings, this, _modules, page);
-        _settingsWindow.Closed += (_, _) => { _settingsWindow = null; Log.Write("設定視窗關閉"); };
+        _settingsWindow.Closed += (_, _) =>
+        {
+            _settingsWindow = null;
+            Log.Write("設定視窗關閉");
+            MemoryTrim.Schedule(Dispatcher, TimeSpan.FromSeconds(3), force: true);
+        };
         _settingsWindow.Show();
         _settingsWindow.Activate();
     }

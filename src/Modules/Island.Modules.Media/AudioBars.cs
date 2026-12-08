@@ -89,7 +89,7 @@ internal sealed class AudioMeter : IDisposable
 internal sealed class AudioBars : FrameworkElement
 {
     private const int Count = 4;
-    private const double BarWidth = 2.5, Gap = 2, MaxHeight = 13, MinHeight = 2.5;
+    private const double BarWidth = 2.5, Gap = 2, BarMax = 13, BarMin = 2.5;
 
     private readonly AudioMeter _meter = new();
     private readonly DispatcherTimer _timer;
@@ -101,9 +101,9 @@ internal sealed class AudioBars : FrameworkElement
     public AudioBars()
     {
         Width = Count * BarWidth + (Count - 1) * Gap;
-        Height = MaxHeight;
+        Height = BarMax;
         VerticalAlignment = VerticalAlignment.Center;
-        for (int i = 0; i < Count; i++) _heights[i] = MinHeight;
+        for (int i = 0; i < Count; i++) _heights[i] = BarMin;
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
         _timer.Tick += (_, _) => Step();
         IsVisibleChanged += (_, _) => UpdateRunning();
@@ -143,7 +143,7 @@ internal sealed class AudioBars : FrameworkElement
         {
             _timer.Stop();
             _meter.Close();
-            for (int i = 0; i < Count; i++) _heights[i] = MinHeight;
+            for (int i = 0; i < Count; i++) _heights[i] = BarMin;
             _level = 0;
             InvalidateVisual();
         }
@@ -158,7 +158,7 @@ internal sealed class AudioBars : FrameworkElement
         for (int i = 0; i < Count; i++)
         {
             double wobble = 0.55 + 0.45 * Math.Abs(Math.Sin(_phase * (0.8 + i * 0.37) + i * 1.3));
-            double h = MinHeight + (MaxHeight - MinHeight) * Math.Clamp(_level * wobble * 1.15, 0, 1);
+            double h = BarMin + (BarMax - BarMin) * Math.Clamp(_level * wobble * 1.15, 0, 1);
             _heights[i] = _heights[i] + (h - _heights[i]) * 0.5;
         }
         InvalidateVisual();
@@ -170,7 +170,7 @@ internal sealed class AudioBars : FrameworkElement
         {
             double h = _heights[i];
             double x = i * (BarWidth + Gap);
-            dc.DrawRoundedRectangle(_brush, null, new Rect(x, (MaxHeight - h) / 2, BarWidth, h), BarWidth / 2, BarWidth / 2);
+            dc.DrawRoundedRectangle(_brush, null, new Rect(x, (BarMax - h) / 2, BarWidth, h), BarWidth / 2, BarWidth / 2);
         }
     }
 }

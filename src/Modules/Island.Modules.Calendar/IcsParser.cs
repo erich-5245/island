@@ -197,7 +197,7 @@ public static class IcsParser
         int interval = int.TryParse(rule.GetValueOrDefault("INTERVAL"), out var iv) && iv > 0 ? iv : 1;
         int? count = int.TryParse(rule.GetValueOrDefault("COUNT"), out var c) && c > 0 ? c : null;
         DateTime? until = rule.TryGetValue("UNTIL", out var u) ? ParseTime(u, new Dictionary<string, string>(), out _) : null;
-        if (until is { } un && u.Length == 8) until = un.AddDays(1).AddTicks(-1);   // 只有日期:包含那一天
+        if (until is { } un && u!.Length == 8) until = un.AddDays(1).AddTicks(-1);   // 只有日期:包含那一天
         var byDay = rule.TryGetValue("BYDAY", out var bd)
             ? bd.Split(',').Select(ParseDay).Where(d => d is not null).Select(d => d!.Value).ToHashSet()
             : [];
