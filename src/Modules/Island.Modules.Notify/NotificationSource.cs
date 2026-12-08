@@ -30,6 +30,7 @@ internal sealed class NotificationSource : IDisposable
     private readonly WinEventProc _proc;
     private readonly List<IntPtr> _hooks = [];
     private readonly HashSet<uint> _seen = [];
+    private readonly Dictionary<uint, IslandNotification?> _cache = [];   // 已轉換過的(圖示只載一次)
     private readonly DispatcherTimer _debounce, _retry;
     private UserNotificationListener? _listener;
     private Process? _host;
@@ -141,13 +142,40 @@ internal sealed class NotificationSource : IDisposable
                 foreach (var n in fresh)
                 {
                     _seen.Add(n.Id);
-                    if (await ConvertAsync(n) is { } item) items.Add(item);
+                    if (await CachedAsync(n) is { } item) items.Add(item);
                 }
                 if (items.Count > 0) Arrived?.Invoke(items);
             } while (_again);
         }
         catch (Exception ex) { Log?.Invoke($"通知:讀取失敗 {ex.GetType().Name}"); }
         finally { _reading = false; }
+    }
+
+    /// <summary>Windows 通知中心目前所有的通知(新的在前);讀不到回傳 null。</summary>
+    public async Task<IReadOnlyList<IslandNotification>?> SnapshotAsync()
+    {
+        if (await ListAsync() is not { } list) return null;
+        var ids = list.Select(n => n.Id).ToHashSet();
+        foreach (var gone in _cache.Keys.Where(id => !ids.Contains(id)).ToList()) _cache.Remove(gone);
+        var result = new List<IslandNotification>();
+        foreach (var n in list.OrderByDescending(n => n.CreationTime))
+            if (await CachedAsync(n) is { } item) result.Add(item);
+        return result;
+    }
+
+    /// <summary>從 Windows 通知中心移除(跟在 Windows 裡按 ✕ 一樣)。</summary>
+    public void Remove(uint id)
+    {
+        _cache.Remove(id);
+        try { _listener?.RemoveNotification(id); } catch (Exception ex) { Log?.Invoke($"通知:移除失敗 {ex.GetType().Name}"); }
+    }
+
+    private async Task<IslandNotification?> CachedAsync(UserNotification n)
+    {
+        if (_cache.TryGetValue(n.Id, out var hit)) return hit;
+        var item = await ConvertAsync(n);
+        _cache[n.Id] = item;
+        return item;
     }
 
     private async Task<IReadOnlyList<UserNotification>?> ListAsync()
@@ -234,6 +262,23 @@ public static class NotifyLogic
     /// <summary>換行、多餘空白收成一行。</summary>
     public static string OneLine(string? text) =>
         string.IsNullOrWhiteSpace(text) ? "" : string.Join(' ', text.Split((char[])['\r', '\n', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>島上一排的文字:不顯示內容時只有「新通知」。</summary>
+    public static string Line(string title, string body, bool showContent) =>
+        !showContent ? "新通知" : body.Length == 0 ? title : title.Length == 0 ? body : $"{title}:{body}";
+
+    /// <summary>清單上的時間:「剛剛」「5 分鐘前」「14:05」「昨天 14:05」「12/3 14:05」。</summary>
+    public static string When(DateTimeOffset time, DateTimeOffset now)
+    {
+        var t = time.ToLocalTime();
+        var n = now.ToLocalTime();
+        var ago = n - t;
+        if (ago < TimeSpan.FromMinutes(1)) return "剛剛";
+        if (ago < TimeSpan.FromHours(1)) return $"{(int)ago.TotalMinutes} 分鐘前";
+        if (t.Date == n.Date) return t.ToString("HH:mm");
+        if (t.Date == n.Date.AddDays(-1)) return $"昨天 {t:HH:mm}";
+        return t.Year == n.Year ? $"{t.Month}/{t.Day} {t:HH:mm}" : $"{t.Year}/{t.Month}/{t.Day}";
+    }
 
     /// <summary>這個程式被使用者關掉了嗎(用名稱比對,不分大小寫)。</summary>
     public static bool IsMuted(IEnumerable<string> muted, string app) =>

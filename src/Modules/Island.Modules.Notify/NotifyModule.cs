@@ -12,11 +12,14 @@ namespace Island.Modules.Notify;
 
 /// <summary>
 /// 通知轉到島上(原型):其他程式的 Windows 通知(LINE、Discord、Outlook…)彈出時,島上同時顯示
-/// 「[圖示] 程式名稱 · 標題 / 內容第一行」約 6 秒,點一下打開那個程式。
+/// 「[圖示] 程式名稱 · 標題:內容第一行」約 6 秒;點一下展開「通知」分頁。
+/// 「通知」分頁就是 Windows 通知中心的內容(Island 只讀取,不另外存),上次看過之後來的算未讀,
+/// 收合時膠囊右側顯示未讀數量。分頁裡點一則打開那個程式並移除(跟 Windows 一樣),✕ 只移除。
 /// 可以關掉特定程式、或只顯示程式名稱(不顯示內容)。通知內容只留在記憶體,不寫檔、不寫 log。
-/// 效能:只在 Windows 彈出通知的那一刻讀一次清單(見 <see cref="NotificationSource"/>),閒置時不做任何事。
+/// 效能:只在 Windows 彈出通知的那一刻讀一次清單(見 <see cref="NotificationSource"/>),
+/// 以及分頁打開時讀一次;閒置時不做任何事。
 /// </summary>
-public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage
+public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandExpandAware
 {
     private static readonly TimeSpan ShowFor = TimeSpan.FromSeconds(6);
     private const int MaxQueue = 5;
@@ -26,8 +29,9 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
     private NotificationSource? _source;
     private readonly Queue<IslandNotification> _queue = new();
     private DispatcherTimer? _next;
-    private bool _announcing;
+    private bool _announcing, _tabVisible;
     private NotifyRow? _row;
+    private NotifyCenterView? _view;
     private TextBlock? _status;
     private StackPanel? _apps;
 
@@ -39,6 +43,13 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
     internal int Waiting => _queue.Count;
     internal bool ShowContent => _options.ShowContent;
 
+    /// <summary>通知中心目前的通知(新的在前,已排除關掉的程式)。</summary>
+    internal IReadOnlyList<IslandNotification> Center { get; private set; } = [];
+    /// <summary>這次打開分頁前最後一次看過的時間(比它新的標成未讀)。</summary>
+    internal DateTimeOffset ViewedBefore { get; private set; }
+    internal int Unread => Center.Count(n => n.Time > _options.LastViewed);
+    internal bool Ready => _source?.Access == UserNotificationListenerAccessStatus.Allowed;
+
     public event EventHandler? ActivityChanged;
     public bool IsActivityActive => _announcing;
 
@@ -46,6 +57,12 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
     {
         _file = Path.Combine(Host.GetModuleDataDirectory(Id), "options.json");
         _options = IslandJson.Load<NotifyOptions>(_file);
+        if (_options.LastViewed == default)
+        {
+            _options.LastViewed = DateTimeOffset.Now;   // 第一次啟用:原本就在通知中心的不算未讀
+            IslandJson.Save(_file, _options);
+        }
+        ViewedBefore = _options.LastViewed;
 
         _next = new DispatcherTimer(DispatcherPriority.Background, Host.Dispatcher) { Interval = ShowFor };
         _next.Tick += (_, _) => ShowNext();
@@ -56,6 +73,7 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         {
             await _source.StartAsync();
             SetStatus();
+            await RefreshCenterAsync();
         });
     }
 
@@ -71,7 +89,46 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         }
         if (!_announcing) ShowNext();
         else _row?.Update();
+        _ = RefreshCenterAsync();
     }
+
+    /// <summary>重新讀通知中心,更新分頁和未讀數。</summary>
+    internal async Task RefreshCenterAsync()
+    {
+        if (_source is null || await _source.SnapshotAsync() is not { } all) return;
+        Center = all.Where(n => !NotifyLogic.IsMuted(_options.Muted, n.App)).ToList();
+        if (_tabVisible) MarkViewed();
+        UpdateBadge();
+        _view?.Refresh();
+    }
+
+    private void UpdateBadge()
+    {
+        int unread = Unread;
+        SetBadge(unread > 0 ? new IslandBadge(unread > 99 ? "99+" : unread.ToString(), NotifyGlyphs.Bell) : null);
+    }
+
+    private void MarkViewed()
+    {
+        var newest = Center.Count > 0 ? Center.Max(n => n.Time) : DateTimeOffset.Now;
+        var at = newest > DateTimeOffset.Now ? newest : DateTimeOffset.Now;
+        if (at <= _options.LastViewed) return;
+        _options.LastViewed = at;
+        IslandJson.Save(_file, _options);
+        UpdateBadge();
+    }
+
+    // 分頁顯示 / 隱藏
+    public void OnExpanded()
+    {
+        _tabVisible = true;
+        ViewedBefore = _options.LastViewed;   // 這次打開時,比這個新的顯示未讀小點
+        _view?.Refresh();
+        _ = RefreshCenterAsync();
+        MarkViewed();
+    }
+
+    public void OnCollapsed() => _tabVisible = false;
 
     /// <summary>顯示佇列裡的下一則;沒有了就收起來。</summary>
     private void ShowNext()
@@ -97,15 +154,35 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         ActivityChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>點提示:打開發出通知的程式,並收起提示。</summary>
-    internal void OpenCurrent()
+    /// <summary>點分頁裡的一則:打開那個程式,並從通知中心移除(跟在 Windows 點通知一樣)。</summary>
+    internal void Open(IslandNotification n)
     {
-        var n = Current;
-        _queue.Clear();
-        ShowNext();
-        if (n?.Aumid is not { Length: > 0 } aumid) return;
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{aumid}") { UseShellExecute = true }); }
-        catch (Exception ex) { Host.Log($"通知:打不開 {n.App} {ex.GetType().Name}"); }
+        if (n.Aumid is { Length: > 0 } aumid)
+        {
+            try { Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{aumid}") { UseShellExecute = true }); }
+            catch (Exception ex) { Host.Log($"通知:打不開 {n.App} {ex.GetType().Name}"); }
+        }
+        else Host.Log($"通知:{n.App} 沒有可以打開的程式代號");
+        Remove(n);
+        Host.Collapse();
+    }
+
+    /// <summary>移除一則(Windows 通知中心也一起移除)。</summary>
+    internal void Remove(IslandNotification n)
+    {
+        _source?.Remove(n.Id);
+        Center = Center.Where(x => x.Id != n.Id).ToList();
+        UpdateBadge();
+        _view?.Refresh();
+    }
+
+    /// <summary>全部清除(只清分頁裡列出的,也就是沒被關掉的程式)。</summary>
+    internal void ClearAll()
+    {
+        foreach (var n in Center) _source?.Remove(n.Id);
+        Center = [];
+        UpdateBadge();
+        _view?.Refresh();
     }
 
     /// <summary>記住出現過的程式(設定頁列出來讓使用者關掉)。</summary>
@@ -118,6 +195,7 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
     }
 
     public FrameworkElement CreateActivityView() => _row ??= new NotifyRow(this);
+    public override FrameworkElement CreateExpandedView() => _view ??= new NotifyCenterView(this);
 
     // ── 設定頁 ──
     public string SettingsTitle => "通知";
@@ -132,14 +210,14 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         p.Children.Add(IslandSettingsUI.Card("狀態", null, new StackPanel { Children = { _status, open } }, stacked: true));
         SetStatus();
 
-        p.Children.Add(IslandSettingsUI.ToggleCard("顯示通知內容", "關掉後島上只顯示「LINE · 新通知」這樣的程式名稱,不顯示標題和內容(旁邊有人時比較安心)。",
-            _options.ShowContent, on => { _options.ShowContent = on; IslandJson.Save(_file, _options); _row?.Update(); }));
+        p.Children.Add(IslandSettingsUI.ToggleCard("顯示通知內容", "關掉後島上和「通知」分頁只顯示「LINE · 新通知」這樣的程式名稱,不顯示標題和內容(旁邊有人時比較安心)。",
+            _options.ShowContent, on => { _options.ShowContent = on; IslandJson.Save(_file, _options); _row?.Update(); _view?.Refresh(); }));
 
         _apps = new StackPanel();
-        p.Children.Add(IslandSettingsUI.Card("要顯示哪些程式", "收到過通知的程式會列在這裡,關掉的就不會出現在島上(Windows 原本的通知不受影響)。", _apps, stacked: true));
+        p.Children.Add(IslandSettingsUI.Card("要顯示哪些程式", "收到過通知的程式會列在這裡,關掉的就不會出現在島上和「通知」分頁(Windows 原本的通知不受影響)。", _apps, stacked: true));
         RefreshApps();
 
-        p.Children.Add(IslandSettingsUI.Caption("Windows「勿擾」開著時通知不會彈出,島上也不會顯示。通知內容只留在記憶體,不會存檔或上傳。這是原型功能,之後可能會調整。"));
+        p.Children.Add(IslandSettingsUI.Caption("「通知」分頁顯示的就是 Windows 通知中心裡的通知;在分頁裡移除或清除,Windows 通知中心也會一起移除。Windows「勿擾」開著時通知不會彈出,島上也不會跳出來(分頁裡還是看得到)。通知內容只留在記憶體,不會存檔或上傳。這是原型功能,之後可能會調整。"));
         return p;
     }
 
@@ -169,10 +247,16 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
                 Foreground = Brushes.White,
                 Margin = new Thickness(0, 3, 0, 3),
             };
-            box.Checked += (_, _) => { _options.Muted.RemoveAll(m => string.Equals(m, app, StringComparison.OrdinalIgnoreCase)); IslandJson.Save(_file, _options); };
-            box.Unchecked += (_, _) => { if (!NotifyLogic.IsMuted(_options.Muted, app)) _options.Muted.Add(app); IslandJson.Save(_file, _options); };
+            box.Checked += (_, _) => { _options.Muted.RemoveAll(m => string.Equals(m, app, StringComparison.OrdinalIgnoreCase)); SaveMuted(); };
+            box.Unchecked += (_, _) => { if (!NotifyLogic.IsMuted(_options.Muted, app)) _options.Muted.Add(app); SaveMuted(); };
             _apps.Children.Add(box);
         }
+    }
+
+    private void SaveMuted()
+    {
+        IslandJson.Save(_file, _options);
+        _ = RefreshCenterAsync();
     }
 
     private static void OpenUri(string uri)
@@ -195,25 +279,36 @@ internal sealed class NotifyOptions
     public List<string> Muted { get; set; } = [];
     /// <summary>收到過通知的程式名稱(設定頁列表用)。</summary>
     public List<string> SeenApps { get; set; } = [];
+    /// <summary>最後一次打開「通知」分頁的時間;比它新的算未讀。</summary>
+    public DateTimeOffset LastViewed { get; set; }
 }
 
-/// <summary>提示的一排:[圖示] LINE · 小明:晚上要吃什麼?</summary>
+internal static class NotifyGlyphs
+{
+    public static readonly FontFamily Font = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    public const string Bell = "";
+    public const string Close = "";
+    public static readonly Brush Gray = Freeze(new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)));
+    public static readonly Brush Hover = Freeze(new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)));
+
+    private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
+}
+
+/// <summary>提示的一排:[圖示] LINE  小明:晚上要吃什麼?  +2。點一下由外殼展開到「通知」分頁。</summary>
 internal sealed class NotifyRow : StackPanel
 {
-    private static readonly Brush Gray = Freeze(new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)));
     private readonly NotifyModule _module;
     private readonly Image _logo = new() { Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _glyph = new() { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _app = new() { FontSize = 12, Foreground = Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly TextBlock _glyph = new() { Text = NotifyGlyphs.Bell, FontFamily = NotifyGlyphs.Font, FontSize = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _app = new() { FontSize = 12, Foreground = NotifyGlyphs.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
     private readonly TextBlock _text = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 340 };
-    private readonly TextBlock _more = new() { FontSize = 11, Foreground = Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+    private readonly TextBlock _more = new() { FontSize = 11, Foreground = NotifyGlyphs.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
 
     public NotifyRow(NotifyModule module)
     {
         _module = module;
         Orientation = Orientation.Horizontal;
         HorizontalAlignment = HorizontalAlignment.Center;
-        Background = Brushes.Transparent;   // 整排都能點
         Cursor = Cursors.Hand;
         _glyph.SetResourceReference(TextBlock.ForegroundProperty, IslandTheme.Accent);
         Children.Add(_logo);
@@ -221,7 +316,6 @@ internal sealed class NotifyRow : StackPanel
         Children.Add(_app);
         Children.Add(_text);
         Children.Add(_more);
-        MouseLeftButtonUp += (_, e) => { e.Handled = true; _module.OpenCurrent(); };
         Update();
     }
 
@@ -233,11 +327,135 @@ internal sealed class NotifyRow : StackPanel
         _logo.Visibility = n.Logo is null ? Visibility.Collapsed : Visibility.Visible;
         _glyph.Visibility = n.Logo is null ? Visibility.Visible : Visibility.Collapsed;
         _app.Text = n.App;
-        if (!_module.ShowContent) _text.Text = "新通知";
-        else _text.Text = n.Body.Length == 0 ? n.Title : $"{n.Title}:{n.Body}";
-        ToolTip = _module.ShowContent && n.Body.Length > 0 ? $"{n.Title}\n{n.Body}" : null;
+        _text.Text = NotifyLogic.Line(n.Title, n.Body, _module.ShowContent);
         _more.Text = _module.Waiting > 0 ? $"+{_module.Waiting}" : "";
     }
+}
 
-    private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
+/// <summary>「通知」分頁:通知中心的清單,新的在前;未讀的有小點。</summary>
+internal sealed class NotifyCenterView : Grid
+{
+    private readonly NotifyModule _module;
+    private readonly StackPanel _items = new();
+    private readonly TextBlock _count = new() { FontSize = 12, Foreground = NotifyGlyphs.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+    private readonly Button _clear;
+    private readonly TextBlock _empty;
+    private readonly ScrollViewer _scroll;
+
+    public NotifyCenterView(NotifyModule module)
+    {
+        _module = module;
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 4), LastChildFill = false };
+        _clear = TextButton("全部清除");
+        _clear.Click += (_, _) => _module.ClearAll();
+        DockPanel.SetDock(_clear, Dock.Right);
+        header.Children.Add(_clear);
+        header.Children.Add(_count);
+        Children.Add(header);
+
+        _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = _items, Focusable = false };
+        SetRow(_scroll, 1);
+        Children.Add(_scroll);
+
+        _empty = new TextBlock { FontSize = 12, Foreground = NotifyGlyphs.Gray, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center };
+        SetRow(_empty, 1);
+        Children.Add(_empty);
+        Refresh();
+    }
+
+    public void Refresh()
+    {
+        _items.Children.Clear();
+        var list = _module.Center;
+        foreach (var n in list) _items.Children.Add(Row(n, unread: n.Time > _module.ViewedBefore));
+        _count.Text = list.Count == 0 ? "" : $"{list.Count} 則通知";
+        _clear.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _empty.Text = _module.Ready ? "沒有通知" : "Windows 沒有允許 Island 讀取通知\n設定 →「通知」看怎麼打開";
+        _empty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private FrameworkElement Row(IslandNotification n, bool unread)
+    {
+        var row = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 5, 4, 5), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        FrameworkElement icon = n.Logo is { } logo
+            ? new Image { Source = logo, Width = 20, Height = 20, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) }
+            : new TextBlock { Text = NotifyGlyphs.Bell, FontFamily = NotifyGlyphs.Font, FontSize = 15, Foreground = NotifyGlyphs.Gray, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 3, 0, 0) };
+        grid.Children.Add(icon);
+
+        var text = new StackPanel();
+        var meta = new StackPanel { Orientation = Orientation.Horizontal };
+        if (unread)
+        {
+            var dot = new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, IslandTheme.Accent);
+            meta.Children.Add(dot);
+        }
+        meta.Children.Add(new TextBlock { Text = $"{n.App} · {NotifyLogic.When(n.Time, DateTimeOffset.Now)}", FontSize = 11, Foreground = NotifyGlyphs.Gray });
+        text.Children.Add(meta);
+
+        if (_module.ShowContent)
+        {
+            if (n.Title.Length > 0)
+                text.Children.Add(new TextBlock { Text = n.Title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+            if (n.Body.Length > 0)
+                text.Children.Add(new TextBlock { Text = n.Body, FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xC8, 0xC8)), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 34, LineHeight = 17 });
+        }
+        else text.Children.Add(new TextBlock { Text = "新通知", FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, Margin = new Thickness(0, 1, 0, 0) });
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var close = TextButton(NotifyGlyphs.Close, 9);
+        close.FontFamily = NotifyGlyphs.Font;
+        close.ToolTip = "移除";
+        close.Padding = new Thickness(6, 3, 6, 3);
+        close.VerticalAlignment = VerticalAlignment.Top;
+        close.Visibility = Visibility.Hidden;
+        close.Click += (_, e) => { e.Handled = true; _module.Remove(n); };
+        Grid.SetColumn(close, 2);
+        grid.Children.Add(close);
+
+        row.Child = grid;
+        row.MouseEnter += (_, _) => { row.Background = NotifyGlyphs.Hover; close.Visibility = Visibility.Visible; };
+        row.MouseLeave += (_, _) => { row.Background = Brushes.Transparent; close.Visibility = Visibility.Hidden; };
+        row.MouseLeftButtonUp += (_, e) =>
+        {
+            if (e.Handled) return;
+            e.Handled = true;
+            _module.Open(n);
+        };
+        return row;
+    }
+
+    private static Button TextButton(string text, double size = 11.5)
+    {
+        var t = new ControlTemplate(typeof(Button));
+        var bg = new FrameworkElementFactory(typeof(Border), "Bg");
+        bg.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        bg.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        bg.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        bg.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+        t.VisualTree = bg;
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, NotifyGlyphs.Hover, "Bg"));
+        hover.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.White));
+        t.Triggers.Add(hover);
+        return new Button
+        {
+            Content = text,
+            Template = t,
+            FontSize = size,
+            Foreground = NotifyGlyphs.Gray,
+            Padding = new Thickness(8, 3, 8, 3),
+            Cursor = Cursors.Hand,
+            Focusable = false,
+        };
+    }
 }
