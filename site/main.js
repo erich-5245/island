@@ -3,35 +3,54 @@
   const screen = document.querySelector('.screen');
   const wrap = document.querySelector('.island-wrap');
   const count = document.getElementById('count');
+  const stops = document.querySelectorAll('.stop');
   const STATES = 6;
   const NOTICE = 3; // the notification state
   const DESIGN_WIDTH = 620; // screen width at which the island is drawn 1:1
 
-  // Notification state: the message scrolls by (row), then opens into the list, and repeats.
+  // Notification state: the message scrolls by, a click opens the list, and resting
+  // the mouse on it extends the panel. Everything has been shown after about 4 seconds.
+  const PHASES = [['row', 2600], ['list', 1000], ['tall', 4600]];
   let noticeTimer = 0;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)');
   function playNotice(on) {
     clearTimeout(noticeTimer);
     if (!on) { delete story.dataset.phase; return; }
-    const show = (phase) => {
-      story.dataset.phase = phase;
-      if (!still.matches) noticeTimer = setTimeout(show, phase === 'row' ? 6200 : 5500, phase === 'row' ? 'list' : 'row');
+    if (still.matches) { story.dataset.phase = 'tall'; return; }
+    const show = (n) => {
+      story.dataset.phase = PHASES[n][0];
+      noticeTimer = setTimeout(show, PHASES[n][1], (n + 1) % PHASES.length);
     };
-    show(still.matches ? 'list' : 'row');
+    show(0);
   }
 
   // Pick the story state from how far the sticky section has been scrolled.
+  // The notification step has more to show, so it gets a longer stretch of the scroll.
+  const LENGTH = [1, 1, 1, 1.7, 1, 1];
+  const TOTAL = LENGTH.reduce((a, b) => a + b);
+  // scrolled share of the story -> position on the route, where every step is equally long
+  function toRoute(scrolled) {
+    let left = scrolled * TOTAL;
+    let i = 0;
+    while (i < STATES - 1 && left >= LENGTH[i]) left -= LENGTH[i++];
+    return Math.min(1, (i + left / LENGTH[i]) / STATES);
+  }
+  const middleOf = (i) => (LENGTH.slice(0, i).reduce((a, b) => a + b, 0) + LENGTH[i] / 2) / TOTAL;
+
   let current = -1;
+  let pick = 0; // step shown while the story is folded
+  let replay = false; // a link to the story was clicked: show it from the first step
   function onScroll() {
     const r = story.getBoundingClientRect();
     const travel = r.height - window.innerHeight;
-    const p = Math.min(1, Math.max(0, -r.top / travel));
+    const p = story.classList.contains('seen') ? (replay ? 0 : (pick + 0.5) / STATES) : toRoute(Math.min(1, Math.max(0, -r.top / travel)));
     story.style.setProperty('--p', p.toFixed(4));
-    const i = Math.min(STATES - 1, Math.floor(p * STATES));
+    const i = Math.min(STATES - 1, Math.floor(p * STATES + 1e-6));
     if (i !== current) {
       current = i;
       story.dataset.state = String(i);
       count.textContent = String(i + 1).padStart(2, '0');
+      stops.forEach((s, n) => (n === i ? s.setAttribute('aria-current', 'step') : s.removeAttribute('aria-current')));
       playNotice(i === NOTICE);
     }
   }
@@ -42,6 +61,59 @@
     wrap.style.setProperty('--s', s.toFixed(3));
     onScroll();
   }
+
+  // Once the story has been scrolled past, fold it to one screen so the way back up doesn't
+  // replay every step. Back above it, it unfolds again. Whatever is on screen stays in place.
+  const after = story.nextElementSibling;
+  function fold(seen) {
+    if (story.classList.contains('seen') === seen) return;
+    const root = document.documentElement;
+    root.style.overflowAnchor = 'none'; // the position is kept here, not by the browser as well
+    const past = story.getBoundingClientRect().bottom < window.innerHeight;
+    pick = STATES - 1;
+    const before = after.getBoundingClientRect().top;
+    story.classList.toggle('seen', seen);
+    if (past) window.scrollBy({ top: after.getBoundingClientRect().top - before, behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; }));
+    try { sessionStorage.setItem('story-seen', seen ? '1' : ''); } catch { /* storage blocked */ }
+    onScroll();
+  }
+  // Only when scrolling has stopped: moving the page mid-scroll would cut the scroll short.
+  function onSettled() {
+    const r = story.getBoundingClientRect();
+    if (r.bottom < window.innerHeight * 0.95) fold(true); // the last step has started to leave
+    else if (r.top > window.innerHeight / 2 || (replay && Math.abs(r.top) < 2)) fold(false);
+    replay = false;
+    onScroll();
+  }
+  if ('onscrollend' in window) {
+    document.addEventListener('scrollend', onSettled);
+  } else {
+    let settle = 0;
+    let touching = false;
+    const wait = () => { clearTimeout(settle); if (!touching) settle = setTimeout(onSettled, 200); };
+    window.addEventListener('scroll', wait, { passive: true });
+    window.addEventListener('touchstart', () => { touching = true; clearTimeout(settle); }, { passive: true });
+    for (const t of ['touchend', 'touchcancel']) window.addEventListener(t, () => { touching = false; wait(); }, { passive: true });
+  }
+  // The stops under the captions jump straight to one step.
+  stops.forEach((s, i) => s.addEventListener('click', () => {
+    const top = story.getBoundingClientRect().top + window.scrollY;
+    if (story.classList.contains('seen')) {
+      pick = i; // folded: change the step in place, so the way up and down stays short
+      onScroll();
+      window.scrollTo({ top });
+    } else {
+      window.scrollTo({ top: top + (story.offsetHeight - window.innerHeight) * middleOf(i), behavior: 'instant' });
+    }
+  }));
+  // Links to the story show it from the first step; it unfolds on arrival, not during the scroll.
+  document.querySelectorAll('a[href="#story"]').forEach((a) => a.addEventListener('click', () => { replay = true; onScroll(); }));
+  // On reload the browser restores the scroll position, so restore the height it was measured with.
+  try {
+    const nav = performance.getEntriesByType('navigation')[0];
+    if (nav && nav.type !== 'navigate' && sessionStorage.getItem('story-seen')) { story.classList.add('seen'); pick = STATES - 1; }
+  } catch { /* storage blocked */ }
 
   let ticking = false;
   window.addEventListener('scroll', () => {

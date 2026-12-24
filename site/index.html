@@ -135,17 +135,18 @@
           <div class="view v-notice">
             <span class="n-icon n-line">L</span>
             <span class="n-app">LINE</span>
-            <div class="n-marquee"><span>小明：晚上一起吃飯嗎？車站旁邊新開了一家拉麵店，七點在門口等你</span></div>
+            <div class="n-marquee"><span>小明：晚上一起吃飯嗎？車站旁邊新開了拉麵店，七點見</span></div>
           </div>
 
           <div class="view v-inbox">
             <div class="tabs">
               <span class="tab">時間</span><span class="tab">天氣</span><span class="tab">計時</span><span class="tab">Shelf</span><span class="tab on">通知</span>
             </div>
-            <div class="n-head"><span>3 則通知</span><span>全部清除</span></div>
-            <div class="n-item"><span class="n-icon n-line">L</span><div><small class="new">LINE · 剛剛</small><div class="n-text"><b>小明</b>晚上一起吃飯嗎？車站旁邊新開了一家拉麵店</div></div></div>
+            <div class="n-head"><span>4 則通知</span><span>全部清除</span></div>
+            <div class="n-item"><span class="n-icon n-line">L</span><div><small class="new">LINE · 剛剛</small><div class="n-text"><b>小明</b>晚上一起吃飯嗎？車站旁邊新開了拉麵店，七點見</div></div></div>
             <div class="n-item"><span class="n-icon n-discord">D</span><div><small class="new">Discord · 6 分鐘前</small><div class="n-text"><b>讀書會</b>明天改到八點開始</div></div></div>
             <div class="n-item"><span class="n-icon n-mail">O</span><div><small>Outlook · 25 分鐘前</small><div class="n-text"><b>圖書館</b>您預約的書已經到館</div></div></div>
+            <div class="n-item"><span class="n-icon n-line">L</span><div><small>LINE · 1 小時前</small><div class="n-text"><b>媽媽</b>週末記得回家吃飯</div></div></div>
           </div>
 
           <div class="view v-windows">
@@ -191,7 +192,7 @@
         <div class="cap" data-i="3">
           <p class="label">通知</p>
           <h2>訊息來了，<br>看一眼就好。</h2>
-          <p>LINE、Discord 的訊息會從島上捲過去，點一下展開全部通知。打開 Windows 的「勿擾」，就只有島會告訴你。預設關閉，可在設定開啟。</p>
+          <p>LINE、Discord 的訊息會從島上捲過去，點一下展開清單。通知多的時候，滑鼠停一下，面板會自己往下延伸。打開 Windows 的「勿擾」，就只有島會告訴你。預設關閉，可在設定開啟。</p>
         </div>
         <div class="cap" data-i="4">
           <p class="label">視窗切換</p>
@@ -204,9 +205,15 @@
           <p>字體、粗細和顏色都能換，也可以從你選的背景圖取色。天氣、計時、Shelf、捷徑、待辦，都在同一排分頁裡。</p>
         </div>
       </div>
-      <div class="route" aria-hidden="true">
+      <div class="route" role="group" aria-label="直接跳到某個功能">
         <span class="route-line"></span>
-        <span class="route-boat"><i></i></span>
+        <button type="button" class="stop" style="--i:0" aria-label="看「平常」"><i></i>平常</button>
+        <button type="button" class="stop" style="--i:1" aria-label="看「正在播放」"><i></i>播放</button>
+        <button type="button" class="stop" style="--i:2" aria-label="看「即時狀態」"><i></i>狀態</button>
+        <button type="button" class="stop" style="--i:3" aria-label="看「通知」"><i></i>通知</button>
+        <button type="button" class="stop" style="--i:4" aria-label="看「視窗切換」"><i></i>視窗</button>
+        <button type="button" class="stop" style="--i:5" aria-label="看「時間」"><i></i>時間</button>
+        <span class="route-boat" aria-hidden="true"><i></i></span>
       </div>
     </div>
   </div>
@@ -302,7 +309,7 @@
     <h2>每個人的桌面<br>都不一樣。</h2>
     <p>8 組主題；強調色可以跟著專輯封面、Windows 主題色或時段變化；膠囊的透明度和圓角也能調。每個模組都能單獨關掉，設定可以匯出，帶到下一台電腦。</p>
   </div>
-  <img class="custom-shot reveal" src="assets/settings-themes.png" alt="Island 設定視窗：主題頁" loading="lazy">
+  <img class="custom-shot reveal" src="assets/settings-themes.png" alt="Island 設定視窗：主題頁" loading="lazy" width="1528" height="1144">
 </section>
 
 <!-- ───────── Plugins ───────── -->
