@@ -11,15 +11,17 @@ using Windows.UI.Notifications.Management;
 namespace Island.Modules.Notify;
 
 /// <summary>
-/// 通知轉到島上(原型):其他程式的 Windows 通知(LINE、Discord、Outlook…)彈出時,島上同時顯示
-/// 「[圖示] 程式名稱 · 標題:內容第一行」約 6 秒;點一下展開「通知」分頁。
+/// 通知轉到島上:其他程式的 Windows 通知(LINE、Discord、Outlook…)彈出時,島上同時顯示
+/// 「[圖示] 程式名稱  標題:內容」約 6 秒,太長就像跑馬燈捲完;點一下展開「通知」分頁。
 /// 「通知」分頁就是 Windows 通知中心的內容(Island 只讀取,不另外存),上次看過之後來的算未讀,
 /// 收合時膠囊右側顯示未讀數量。分頁裡點一則打開那個程式並移除(跟 Windows 一樣),✕ 只移除。
-/// 可以關掉特定程式、或只顯示程式名稱(不顯示內容)。通知內容只留在記憶體,不寫檔、不寫 log。
-/// 效能:只在 Windows 彈出通知的那一刻讀一次清單(見 <see cref="NotificationSource"/>),
-/// 以及分頁打開時讀一次;閒置時不做任何事。
+/// 分頁內容多時,滑鼠停留會往下延伸(<see cref="IIslandTallView"/>)。
+/// 可以關掉特定程式、或讓預覽只顯示程式名稱(不顯示內容)。通知內容只留在記憶體,不寫檔、不寫 log。
+/// 建議搭配 Windows「勿擾」:右下角安靜,只由島來顯示,不會兩邊一起跳。
+/// 效能:有新通知時才讀一次清單(見 <see cref="NotificationSource"/>),以及分頁打開時讀一次;
+/// 閒置時只有每 2 秒讀一次 48 bytes 的檔頭(可以關掉)。
 /// </summary>
-public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandExpandAware
+public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandExpandAware, IIslandTallView
 {
     private static readonly TimeSpan ShowFor = TimeSpan.FromSeconds(6);
     private const int MaxQueue = 5;
@@ -41,7 +43,13 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
 
     internal IslandNotification? Current { get; private set; }
     internal int Waiting => _queue.Count;
+    /// <summary>「通知」分頁顯示標題和內容。</summary>
     internal bool ShowContent => _options.ShowContent;
+    /// <summary>跳出來的預覽顯示完整訊息;關掉只顯示哪個程式有通知。</summary>
+    internal bool PreviewContent => _options.PreviewContent;
+
+    public double WantedHeight => _view?.WantedHeight ?? 0;
+    public event EventHandler? WantedHeightChanged;
 
     /// <summary>通知中心目前的通知(新的在前,已排除關掉的程式)。</summary>
     internal IReadOnlyList<IslandNotification> Center { get; private set; } = [];
@@ -67,7 +75,7 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         _next = new DispatcherTimer(DispatcherPriority.Background, Host.Dispatcher) { Interval = ShowFor };
         _next.Tick += (_, _) => ShowNext();
 
-        _source = new NotificationSource(Host.Dispatcher) { Log = Host.Log };
+        _source = new NotificationSource(Host.Dispatcher) { Log = Host.Log, WatchStore = _options.ShowInDnd };
         _source.Arrived += OnArrived;
         Host.Dispatcher.BeginInvoke(async () =>
         {
@@ -141,9 +149,14 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
             return;
         }
         Current = _queue.Dequeue();
-        _row?.Update();
+        _row ??= new NotifyRow(this);
+        // 太長要捲的,顯示時間跟著變長:停一下 + 捲完 + 再停一下
+        var scroll = _row.Play();
+        var total = MarqueeBox.Lead + scroll + MarqueeBox.Lead;
+        var show = scroll > TimeSpan.Zero && total > ShowFor ? total : ShowFor;
         SetAnnouncing(true);
-        Host.Announce(Id, ShowFor);
+        Host.Announce(Id, show);
+        _next.Interval = show;
         _next.Start();
     }
 
@@ -195,7 +208,13 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
     }
 
     public FrameworkElement CreateActivityView() => _row ??= new NotifyRow(this);
-    public override FrameworkElement CreateExpandedView() => _view ??= new NotifyCenterView(this);
+    public override FrameworkElement CreateExpandedView()
+    {
+        if (_view is not null) return _view;
+        _view = new NotifyCenterView(this);
+        _view.WantedHeightChanged += (_, _) => WantedHeightChanged?.Invoke(this, EventArgs.Empty);
+        return _view;
+    }
 
     // ── 設定頁 ──
     public string SettingsTitle => "通知";
@@ -210,14 +229,20 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         p.Children.Add(IslandSettingsUI.Card("狀態", null, new StackPanel { Children = { _status, open } }, stacked: true));
         SetStatus();
 
-        p.Children.Add(IslandSettingsUI.ToggleCard("顯示通知內容", "關掉後島上和「通知」分頁只顯示「LINE · 新通知」這樣的程式名稱,不顯示標題和內容(旁邊有人時比較安心)。",
-            _options.ShowContent, on => { _options.ShowContent = on; IslandJson.Save(_file, _options); _row?.Update(); _view?.Refresh(); }));
+        p.Children.Add(IslandSettingsUI.ToggleCard("預覽時完整顯示訊息", "通知跳出來時顯示完整訊息,太長會像跑馬燈一樣捲過去。關掉後只顯示是哪個程式有通知,例如「LINE 新通知」(旁邊有人時比較安心)。",
+            _options.PreviewContent, on => { _options.PreviewContent = on; IslandJson.Save(_file, _options); _row?.Update(); }));
+
+        p.Children.Add(IslandSettingsUI.ToggleCard("「通知」分頁顯示內容", "關掉後點開的「通知」分頁也只列出程式名稱,不顯示標題和內容。",
+            _options.ShowContent, on => { _options.ShowContent = on; IslandJson.Save(_file, _options); _view?.Refresh(); }));
+
+        p.Children.Add(IslandSettingsUI.ToggleCard("勿擾時也顯示在島上", "打開 Windows「勿擾」,右下角就不會跳通知,只由島來顯示。想連島都安靜時把這個關掉。",
+            _options.ShowInDnd, on => { _options.ShowInDnd = on; IslandJson.Save(_file, _options); if (_source is not null) _source.WatchStore = on; }));
 
         _apps = new StackPanel();
         p.Children.Add(IslandSettingsUI.Card("要顯示哪些程式", "收到過通知的程式會列在這裡,關掉的就不會出現在島上和「通知」分頁(Windows 原本的通知不受影響)。", _apps, stacked: true));
         RefreshApps();
 
-        p.Children.Add(IslandSettingsUI.Caption("「通知」分頁顯示的就是 Windows 通知中心裡的通知;在分頁裡移除或清除,Windows 通知中心也會一起移除。Windows「勿擾」開著時通知不會彈出,島上也不會跳出來(分頁裡還是看得到)。通知內容只留在記憶體,不會存檔或上傳。這是原型功能,之後可能會調整。"));
+        p.Children.Add(IslandSettingsUI.Caption("「通知」分頁顯示的就是 Windows 通知中心裡的通知;在分頁裡移除或清除,Windows 通知中心也會一起移除。通知內容只留在記憶體,不會存檔或上傳。"));
         return p;
     }
 
@@ -274,7 +299,12 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
 
 internal sealed class NotifyOptions
 {
+    /// <summary>預覽(跳出來的那一排)顯示完整訊息;false = 只顯示程式名稱。</summary>
+    public bool PreviewContent { get; set; } = true;
+    /// <summary>「通知」分頁顯示標題和內容。</summary>
     public bool ShowContent { get; set; } = true;
+    /// <summary>Windows「勿擾」開著時,島上還是顯示。</summary>
+    public bool ShowInDnd { get; set; } = true;
     /// <summary>不要顯示的程式名稱。</summary>
     public List<string> Muted { get; set; } = [];
     /// <summary>收到過通知的程式名稱(設定頁列表用)。</summary>
@@ -294,29 +324,49 @@ internal static class NotifyGlyphs
     private static T Freeze<T>(T f) where T : Freezable { f.Freeze(); return f; }
 }
 
-/// <summary>提示的一排:[圖示] LINE  小明:晚上要吃什麼?  +2。點一下由外殼展開到「通知」分頁。</summary>
-internal sealed class NotifyRow : StackPanel
+/// <summary>提示的一排:[圖示] LINE  小明:晚上要吃什麼?  +2。訊息太長時捲動(見 <see cref="MarqueeBox"/>)。點一下由外殼展開到「通知」分頁。</summary>
+internal sealed class NotifyRow : Grid
 {
+    /// <summary>估計捲動時間用的寬度(預設一排 320 扣掉內距);實際更寬時只是捲慢一點。</summary>
+    private const double AssumedWidth = 292;
+
     private readonly NotifyModule _module;
+    private readonly MarqueeBox _marquee = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Image _logo = new() { Width = 18, Height = 18, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _glyph = new() { Text = NotifyGlyphs.Bell, FontFamily = NotifyGlyphs.Font, FontSize = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _app = new() { FontSize = 12, Foreground = NotifyGlyphs.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-    private readonly TextBlock _text = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 340 };
+    private readonly TextBlock _text = new() { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _more = new() { FontSize = 11, Foreground = NotifyGlyphs.Gray, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
 
     public NotifyRow(NotifyModule module)
     {
         _module = module;
-        Orientation = Orientation.Horizontal;
         HorizontalAlignment = HorizontalAlignment.Center;
+        // [圖示] [程式] [訊息:剩下的寬度,放不下就捲] [+N]
+        foreach (var w in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
+            ColumnDefinitions.Add(new ColumnDefinition { Width = w });
+        _marquee.Child = _text;
+        SetColumn(_app, 1);
+        SetColumn(_marquee, 2);
+        SetColumn(_more, 3);
         Cursor = Cursors.Hand;
         _glyph.SetResourceReference(TextBlock.ForegroundProperty, IslandTheme.Accent);
         Children.Add(_logo);
         Children.Add(_glyph);
         Children.Add(_app);
-        Children.Add(_text);
+        Children.Add(_marquee);
         Children.Add(_more);
         Update();
+    }
+
+    /// <summary>換成目前這則並從頭播放;回傳捲動需要的時間(放得下 = 0)。</summary>
+    public TimeSpan Play()
+    {
+        Update();
+        Measure(new Size(AssumedWidth, 34));
+        var run = NotifyLogic.ScrollTime(_marquee.OverflowAt(_marquee.DesiredSize.Width));
+        _marquee.Restart(run);
+        return run;
     }
 
     public void Update()
@@ -327,7 +377,7 @@ internal sealed class NotifyRow : StackPanel
         _logo.Visibility = n.Logo is null ? Visibility.Collapsed : Visibility.Visible;
         _glyph.Visibility = n.Logo is null ? Visibility.Visible : Visibility.Collapsed;
         _app.Text = n.App;
-        _text.Text = NotifyLogic.Line(n.Title, n.Body, _module.ShowContent);
+        _text.Text = NotifyLogic.Clip(NotifyLogic.Line(n.Title, n.Body, _module.PreviewContent));
         _more.Text = _module.Waiting > 0 ? $"+{_module.Waiting}" : "";
     }
 }
@@ -341,6 +391,11 @@ internal sealed class NotifyCenterView : Grid
     private readonly Button _clear;
     private readonly TextBlock _empty;
     private readonly ScrollViewer _scroll;
+    private readonly DockPanel _header;
+
+    /// <summary>不用捲動就能看到全部通知需要的高度;沒有通知 = 0。</summary>
+    public double WantedHeight => _items.Children.Count == 0 ? 0 : _header.DesiredSize.Height + _items.DesiredSize.Height;
+    public event EventHandler? WantedHeightChanged;
 
     public NotifyCenterView(NotifyModule module)
     {
@@ -348,7 +403,7 @@ internal sealed class NotifyCenterView : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 4), LastChildFill = false };
+        var header = _header = new DockPanel { Margin = new Thickness(0, 0, 0, 4), LastChildFill = false };
         _clear = TextButton("全部清除");
         _clear.Click += (_, _) => _module.ClearAll();
         DockPanel.SetDock(_clear, Dock.Right);
@@ -356,6 +411,7 @@ internal sealed class NotifyCenterView : Grid
         header.Children.Add(_count);
         Children.Add(header);
 
+        _items.SizeChanged += (_, e) => { if (e.HeightChanged) WantedHeightChanged?.Invoke(this, EventArgs.Empty); };
         _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = _items, Focusable = false };
         SetRow(_scroll, 1);
         Children.Add(_scroll);

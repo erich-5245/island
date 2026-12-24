@@ -316,6 +316,10 @@ public partial class MainWindow : Window, IShellController
 
         foreach (var m in _modules)
             if (m is IIslandActivity a) a.ActivityChanged += (_, _) => OnActivityChanged();
+
+        foreach (var m in _modules)
+            if (m is IIslandTallView t) t.WantedHeightChanged += (_, _) => OnWantedHeightChanged(m);
+        Capsule.MouseEnter += (_, _) => ScheduleTall(TallDwell);
     }
 
     private void RefreshBadges()
@@ -445,7 +449,12 @@ public partial class MainWindow : Window, IShellController
             if (tab.IsChecked != true) tab.IsChecked = true;
             if (IsExpanded) ScrollActiveTabIntoView();   // 分頁太多被捲到外面時,捲回看得到
         }
-        if (IsExpanded) NotifyExpand(module, true);
+        if (IsExpanded)
+        {
+            NotifyExpand(module, true);
+            if (module is IIslandTallView) ScheduleTall(TallDwell);
+            else ShrinkTall();
+        }
     }
 
     // ── 狀態 ─────────────────────────────────────────────
@@ -573,6 +582,7 @@ public partial class MainWindow : Window, IShellController
         ApplyCapsuleChrome();
         UpdateCircles();
         Fade(Capsule, 1, Ms(120));
+        ExpandedLayer.Height = _expandedSize.Height - 2;   // 上次可能停在延伸後的高度
         ExpandedLayer.Visibility = Visibility.Visible;
         Capsule.CornerRadius = new CornerRadius(ExpandedRadius);
         AnimateSize(_expandedSize, ExpandDuration, new BackEase { Amplitude = 0.2, EasingMode = EasingMode.EaseOut });
@@ -580,6 +590,7 @@ public partial class MainWindow : Window, IShellController
         Fade(ExpandedLayer, 1, Ms(200), Ms(90));
         _leaveTimer.Start();
         NotifyExpand(module, true);
+        ScheduleTall(ExpandDuration.TimeSpan + TallDwell);   // 等展開動畫跑完再算停留
         // 面板剛變成看得見,版面排好後才捲得動:把目前的分頁捲回看得到的地方
         Dispatcher.BeginInvoke(ScrollActiveTabIntoView, DispatcherPriority.Loaded);
     }
@@ -617,6 +628,8 @@ public partial class MainWindow : Window, IShellController
             _escRegistered = false;
         }
         _pinned = false;
+        _tall = false;
+        _tallTimer?.Stop();
         _outsideClick.Stop();
         _leaveTimer.Stop();
         _dragInside = false;
@@ -637,6 +650,79 @@ public partial class MainWindow : Window, IShellController
         });
         UpdateContent();
         Fade(CollapsedLayer, 1, Ms(160), Ms(110));
+    }
+
+    // ── 展開後往下延伸(內容比面板高的模組,例如通知) ────
+    // 滑鼠停在面板上 0.2 秒 → 往下長到放得下內容(有上限);滑鼠移開(_leaveTimer 每 350 ms 確認)→ 縮回。
+    // 上緣和已經看到的內容都不動,只多露出下面的部分。視窗在展開時就先留好空間,延伸當下不改視窗大小。
+
+    private static readonly TimeSpan TallDwell = TimeSpan.FromMilliseconds(200);
+    private const double MaxTallHeight = 460;
+
+    private DispatcherTimer? _tallTimer;
+    private bool _tall;
+    private double _tallHeight;
+
+    /// <summary>面板最高能延伸到多高;沒有需要延伸的模組就是平常的高度。</summary>
+    private double TallLimit => _modules.Any(m => m is IIslandTallView)
+        ? Math.Max(_expandedSize.Height, Math.Min(MaxTallHeight, SystemParameters.PrimaryScreenHeight - _settings.TopOffset - 100))
+        : _expandedSize.Height;
+
+    /// <summary>目前分頁放得下全部內容的面板高度。</summary>
+    private double TallTarget()
+    {
+        double wanted;
+        try { wanted = (_active as IIslandTallView)?.WantedHeight ?? 0; }
+        catch (Exception ex) { Log.Write($"模組 {_active?.Id} 延伸高度失敗:{ex.Message}"); wanted = 0; }
+        if (!double.IsFinite(wanted) || wanted <= 0) return _expandedSize.Height;
+        double chrome = TabRow.Height + TabRow.Margin.Top + TabRow.Margin.Bottom + ExpandedSlot.Margin.Top + ExpandedSlot.Margin.Bottom + 2;
+        return Math.Clamp(Math.Ceiling(wanted + chrome), _expandedSize.Height, TallLimit);
+    }
+
+    private void ScheduleTall(TimeSpan delay)
+    {
+        if (!IsExpanded || _active is not IIslandTallView) return;
+        if (_tallTimer is null)
+        {
+            _tallTimer = new DispatcherTimer(DispatcherPriority.Background);
+            _tallTimer.Tick += (_, _) =>
+            {
+                _tallTimer.Stop();
+                if (IsExpanded && !_dragInside && IsCursorOverCapsule()) GrowTall();
+            };
+        }
+        _tallTimer.Stop();
+        _tallTimer.Interval = delay;
+        _tallTimer.Start();
+    }
+
+    /// <summary>內容變了:變多就再長一點;變少先不縮(滑鼠正在上面點),除非已經不需要延伸。</summary>
+    private void OnWantedHeightChanged(IIslandModule module)
+    {
+        if (!IsExpanded || !ReferenceEquals(module, _active)) return;
+        if (!_tall) ScheduleTall(TallDwell);
+        else if (TallTarget() <= _expandedSize.Height) ShrinkTall();
+        else GrowTall();
+    }
+
+    private void GrowTall()
+    {
+        double target = TallTarget();
+        if (target <= (_tall ? _tallHeight : _expandedSize.Height) + 0.5) return;
+        _tall = true;
+        _tallHeight = target;
+        ExpandedLayer.Height = target - 2;
+        Capsule.BeginAnimation(HeightProperty, new DoubleAnimation(target, new Duration(Ms(260))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    private void ShrinkTall()
+    {
+        _tallTimer?.Stop();
+        if (!_tall) return;
+        _tall = false;
+        var anim = new DoubleAnimation(_expandedSize.Height, new Duration(Ms(220))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        anim.Completed += (_, _) => { if (!_tall && IsExpanded) ExpandedLayer.Height = _expandedSize.Height - 2; };
+        Capsule.BeginAnimation(HeightProperty, anim);
     }
 
     // ── 滑出 / 滑入 ──────────────────────────────────────
@@ -698,7 +784,7 @@ public partial class MainWindow : Window, IShellController
     private double CompactWindowWidth => Math.Max(_peekSize.Width + 2 * (_collapsedSize.Height + 6), _collapsedSize.Width) + 24 + 2 * StripReserve;
     private double CompactWindowHeight => _settings.TopOffset + _collapsedSize.Height + 16;
     private double BigWindowWidth => Math.Max(CompactWindowWidth, _expandedSize.Width * 1.08 + 24);
-    private double BigWindowHeight => _settings.TopOffset + _expandedSize.Height * 1.08 + 24;
+    private double BigWindowHeight => _settings.TopOffset + Math.Max(_expandedSize.Height * 1.08, TallLimit) + 24;
 
     private void UseBigWindow(bool big, bool force = false)
     {
@@ -716,6 +802,7 @@ public partial class MainWindow : Window, IShellController
         _collapsedSize = new Size(_settings.CollapsedWidth, _settings.CollapsedHeight);
         _peekSize = new Size(_settings.PeekWidth, _settings.CollapsedHeight);
         _expandedSize = new Size(_settings.ExpandedWidth, _settings.ExpandedHeight);
+        _tall = false;
 
         // 視窗貼齊螢幕頂端,膠囊往下 TopOffset
         IslandRow.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
@@ -802,6 +889,7 @@ public partial class MainWindow : Window, IShellController
     /// <summary>展開期間每 350ms 用 GetCursorPos 確認滑鼠位置;收合後計時器停止,閒置時零成本。</summary>
     private void OnLeaveTimerTick(object? sender, EventArgs e)
     {
+        if (_tall && _holdCount == 0 && Mouse.Captured is null && !IsCursorOverCapsule()) ShrinkTall();
         bool stay = _pinned
                     || _holdCount > 0
                     || _dragInside

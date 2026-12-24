@@ -72,6 +72,7 @@ Shelf 收四種項目:
 | 行程 | 關 | 貼上日曆的 iCal 私人網址(Google / Outlook / Apple 都有)。行程前 5/10/15/30 分鐘島跳出「10 分鐘後 · 週會」,一直顯示到開始;「行程」分頁看今天和明天;那一排右邊顯示「下個行程 14:00」。支援時區、全天、重複規則(每天 / 每週幾 / 每月 / 每年、間隔、次數、截止日)、例外日期、單次修改。每 15 分鐘更新一次,網址不寫進記錄檔。 |
 | 剪貼簿 | 關 | 記住最近複製的 20 筆文字,點一下重新複製、或丟進 Shelf。**只存在記憶體**(關掉 Island 就消失);密碼管理器標記「不要記錄」的內容會略過。用 Windows 通知,不輪詢。 |
 | 系統 | 關 | CPU 進度環小圓(沒有其他活動時也顯示)+「系統」分頁:CPU、記憶體長條、網路上下行速度。只在看得到時每秒取樣一次;小圓可設定成點了打開工作管理員。 |
+| 通知 | 關 | 其他程式的 Windows 通知顯示在島上約 6 秒(太長像跑馬燈捲完,或設定成只顯示程式名稱),點一下打開「通知」分頁;分頁就是通知中心的內容,可以打開、移除、全部清除,滑鼠停 0.2 秒面板往下延伸(`IIslandTallView`)。未封裝的程式收不到 `NotificationChanged`,所以看兩個訊號:通知彈出時 ShellExperienceHost 視窗的名稱改變事件,以及每 2 秒讀一次 `wpndatabase.db-shm` 檔頭 48 bytes(勿擾、關掉橫幅時沒有彈出,只能靠這個;約 0.1 ms CPU,設定可關)。內容**只存在記憶體**,記錄檔只寫程式名稱。 |
 | 專注模式(計時) | 開 | 番茄鐘專注的 25 分鐘內,島只顯示倒數:換歌、下載完成等提示暫停,也不放小圓;休息時恢復。音量亮度提示照常。設定 →「計時」可關。 |
 | 音樂律動(播放) | 開 | 播放時長條右邊 4 根小柱子跟著音量跳動(讀系統輸出的音量峰值,不錄音)。只在看得到、正在播放時每秒更新 20 次;設定 →「播放」可關。 |
 
@@ -164,6 +165,7 @@ dotnet test tests\Island.Tests
 | `LinksTests.cs` | 捷徑小圓代表哪一個(沒標星號用第一個、最多兩個星號、重新啟動後保留、移除後回到第一個)、數字快捷鍵超出範圍 |
 | `CalendarTests.cs` | iCal 解析:UTC / 時區 / 浮動時間、全天、折行與跳脫字元、取消、VALARM 不混入、每週幾 + 次數 + 例外日期、每兩天 + 截止日、每月 / 每年、單次修改;提醒時刻與文字 |
 | `TodoTests.cs` / `ClipboardTests.cs` | 待辦排序(完成的移到下面)、長度與數量上限、存檔;剪貼簿紀錄去重、上限、預覽文字 |
+| `NotifyLogicTests.cs` | 通知文字合併與截斷、跑馬燈時間、時間顯示、關掉的程式 |
 | `SysMonTests.cs` | CPU% 計算、網速與格式、實際取樣;預設關閉的模組開關(透過介面讀也正確) |
 | `SettingsBundleTests.cs` | 匯出匯入來回、不含私人網址與 Shelf 路徑、不是設定檔時不寫入、不能寫到資料夾外面 |
 | `CircleActionTests.cs` | 點小圓「打開分頁 / 直接執行」:使用者選擇優先、沒選照模組預設、沒有動作的模組一律打開分頁 |
@@ -274,6 +276,7 @@ src/
     IIslandHost.cs               外殼提供給模組的服務(Dispatcher、資料夾、log、Expand/Collapse/HoldExpanded)
     IIslandDropTarget.cs         選用:接收拖到膠囊上的東西(CanAccept / Accept)
     IIslandExpandAware.cs        選用:展開畫面顯示/隱藏時收到通知
+    IIslandTallView.cs           選用:內容比面板高時,滑鼠停留讓面板往下延伸
     IIslandPeekProvider.cs       選用:滑鼠移過去(一排字)時左側的內容,Clock 用它顯示日期
     IIslandSettingsPage.cs       選用:模組在設定視窗裡的自訂頁面
     IIslandCompact.cs            選用:縮成小圓(IsCompactRelevant、CreateCompactView)

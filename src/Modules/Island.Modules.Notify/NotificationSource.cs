@@ -19,19 +19,26 @@ internal sealed record IslandNotification(uint Id, string App, string? Aumid, st
 /// 掛「名稱改變」的 WinEvent,回呼裡先比對視窗屬於 ShellExperienceHost 才處理,事件來了才讀一次清單、找出新的 Id。
 /// (SetWinEventHook 指定 ShellExperienceHost 的 pid 時收不到這個事件,實測過,所以掛全部行程再自己過濾;
 /// 回呼只做一次 GetWindowThreadProcessId,其他程式改標題時幾乎不花時間。)
-/// 「勿擾」開著時 Windows 不會彈出通知,這裡也就不會顯示,剛好跟系統一致。
+/// 「勿擾」開著(或那個程式關掉橫幅)時 Windows 不會彈出通知,連續幾則時第二則也不會再觸發名稱改變,
+/// 所以 <see cref="WatchStore"/> 開著時每 2 秒看一次通知資料庫的 WAL 索引檔頭(48 bytes,約 0.1 ms CPU),變了才讀清單。
+/// (FileSystemWatcher 對這些檔案不會觸發,實測過。)
 /// </summary>
 internal sealed class NotificationSource : IDisposable
 {
     private const uint EVENT_OBJECT_NAMECHANGE = 0x800C, WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
     private const string HostProcess = "ShellExperienceHost";
+    /// <summary>只讀 WAL 索引檔頭;120 之後是 SQLite 的鎖定區,不要碰。</summary>
+    private const int StoreHeadBytes = 48;
+    private static readonly string StoreFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\Windows\Notifications\wpndatabase.db-shm");
 
     private readonly Dispatcher _dispatcher;
     private readonly WinEventProc _proc;
     private readonly List<IntPtr> _hooks = [];
     private readonly HashSet<uint> _seen = [];
     private readonly Dictionary<uint, IslandNotification?> _cache = [];   // 已轉換過的(圖示只載一次)
-    private readonly DispatcherTimer _debounce, _retry;
+    private readonly DispatcherTimer _debounce, _retry, _store;
+    private readonly byte[] _storeHead = new byte[StoreHeadBytes], _storeNow = new byte[StoreHeadBytes];
     private UserNotificationListener? _listener;
     private Process? _host;
     private uint _hostPid;
@@ -54,6 +61,37 @@ internal sealed class NotificationSource : IDisposable
         // ShellExperienceHost 還沒起來或重新啟動時,每 30 秒再找一次
         _retry = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(30) };
         _retry.Tick += (_, _) => Hook();
+        _store = new DispatcherTimer(DispatcherPriority.Background, dispatcher) { Interval = TimeSpan.FromSeconds(2) };
+        _store.Tick += (_, _) => { if (StoreChanged()) _ = ReadAsync(); };
+    }
+
+    /// <summary>Windows 沒有彈出的通知(勿擾、關掉橫幅)也要抓。</summary>
+    public bool WatchStore
+    {
+        get => _watchStore;
+        set { _watchStore = value; UpdateStoreTimer(); }
+    }
+    private bool _watchStore, _started;
+
+    private void UpdateStoreTimer()
+    {
+        if (_disposed || !_started || !_watchStore) { _store.Stop(); return; }
+        StoreChanged();   // 從現在開始比
+        _store.Start();
+    }
+
+    /// <summary>通知資料庫從上次看之後有沒有寫入。讀不到就當作沒變。</summary>
+    private bool StoreChanged()
+    {
+        try
+        {
+            using var f = new FileStream(StoreFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+            if (f.ReadAtLeast(_storeNow, StoreHeadBytes, throwOnEndOfStream: false) < StoreHeadBytes) return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        if (_storeNow.AsSpan().SequenceEqual(_storeHead)) return false;
+        _storeNow.CopyTo(_storeHead, 0);
+        return true;
     }
 
     public async Task StartAsync()
@@ -80,6 +118,8 @@ internal sealed class NotificationSource : IDisposable
         // 已經在通知中心的舊通知當作看過,只顯示之後的
         foreach (var n in await ListAsync() ?? []) _seen.Add(n.Id);
         Hook();
+        _started = true;
+        UpdateStoreTimer();
     }
 
     private void Hook()
@@ -233,6 +273,7 @@ internal sealed class NotificationSource : IDisposable
         _disposed = true;
         _debounce.Stop();
         _retry.Stop();
+        _store.Stop();
         Unhook();
     }
 
@@ -266,6 +307,17 @@ public static class NotifyLogic
     /// <summary>島上一排的文字:不顯示內容時只有「新通知」。</summary>
     public static string Line(string title, string body, bool showContent) =>
         !showContent ? "新通知" : body.Length == 0 ? title : title.Length == 0 ? body : $"{title}:{body}";
+
+    /// <summary>預覽最多顯示幾個字;再長就截斷(完整內容打開那個程式看)。</summary>
+    public const int PreviewChars = 160;
+
+    /// <summary>太長的文字截斷並加上「…」。</summary>
+    public static string Clip(string text, int max = PreviewChars) =>
+        text.Length <= max ? text : text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)] + "…";
+
+    /// <summary>跑馬燈捲完 overflow(DIP)需要多久;放得下就是 0。每秒約 80 DIP(6 個中文字)。</summary>
+    public static TimeSpan ScrollTime(double overflow) =>
+        overflow < 1 ? TimeSpan.Zero : TimeSpan.FromSeconds(overflow / 80);
 
     /// <summary>清單上的時間:「剛剛」「5 分鐘前」「14:05」「昨天 14:05」「12/3 14:05」。</summary>
     public static string When(DateTimeOffset time, DateTimeOffset now)

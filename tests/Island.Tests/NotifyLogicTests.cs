@@ -54,4 +54,19 @@ public class NotifyLogicTests
         Assert.StartsWith("昨天 ", NotifyLogic.When(now.AddDays(-1), now));
         Assert.Contains("/", NotifyLogic.When(now.AddDays(-5), now));
     }
+
+    [Fact]
+    public void 太長的預覽會截斷_不會切斷表情符號()
+    {
+        Assert.Equal("晚上要吃什麼", NotifyLogic.Clip("晚上要吃什麼", 10));
+        Assert.Equal("晚上…", NotifyLogic.Clip("晚上要吃什麼", 2));
+        Assert.Equal("a…", NotifyLogic.Clip("a😀b", 2));
+    }
+
+    [Fact]
+    public void 放得下就不捲_放不下依長度決定時間()
+    {
+        Assert.Equal(TimeSpan.Zero, NotifyLogic.ScrollTime(0));
+        Assert.Equal(TimeSpan.FromSeconds(2), NotifyLogic.ScrollTime(160));
+    }
 }
