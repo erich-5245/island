@@ -311,6 +311,11 @@ h1, h2 { margin: 0; font-family: var(--serif); font-weight: 900; color: var(--cr
 .card h3 { margin: 18px 0 8px; font-family: var(--serif); font-weight: 700; font-size: 19px; color: var(--cream); }
 .card p { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.7; }
 .card .card-note { margin-top: 10px; color: var(--sand); font-size: 12.5px; text-wrap: balance; }
+.card-wide { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 22px; }
+.card-wide svg { flex: none; width: 36px; height: 36px; margin-top: 2px; }
+.card-wide h3 { margin-top: 0; }
+.card-wide .tag { margin-left: 10px; font-family: var(--sans); font-weight: 400; vertical-align: 2px; }
+.card-wide p { max-width: 46em; }
 .keys { margin-top: 40px; display: flex; flex-wrap: wrap; gap: 14px 40px; padding-top: 32px; border-top: 1px solid var(--line); }
 .key-row { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 15px; }
 .kbd {

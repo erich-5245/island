@@ -208,6 +208,14 @@
     <h2>小事，<br>也都有地方放。</h2>
   </div>
   <div class="cards">
+    <div class="card card-wide reveal">
+      <svg viewBox="0 0 24 24"><path d="M6 10a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20a2 2 0 0 0 4 0"/></svg>
+      <div>
+        <h3>通知<span class="tag">v0.3.3 新增</span></h3>
+        <p>LINE、Discord 的訊息也會出現在島上，太長就像跑馬燈一樣慢慢捲過去；旁邊有人的時候，可以只顯示是哪個程式。打開 Windows 的「勿擾」，右下角就安安靜靜，只有島會告訴你。</p>
+        <p class="card-note">預設關閉，可在設定開啟</p>
+      </div>
+    </div>
     <div class="card reveal">
       <svg viewBox="0 0 24 24"><path d="M7 17a4 4 0 0 1-.6-8A6 6 0 0 1 18 9.5 3.5 3.5 0 0 1 17.5 17z"/><path d="M9 20l1-1.5M13 20l1-1.5"/></svg>
       <h3>天氣與降雨提醒</h3><p>快下雨時先告訴你，出門前不用另外查。</p>
@@ -311,7 +319,7 @@
   <div class="stats">
     <div class="stat reveal"><b>0.05<small>%</small></b><span>閒置時的 CPU（單核）</span></div>
     <div class="stat reveal"><b>20–45<small>MB</small></b><span>記憶體使用量</span></div>
-    <div class="stat reveal"><b>19</b><span>個模組，各自開關</span></div>
+    <div class="stat reveal"><b>20</b><span>個模組，各自開關</span></div>
     <div class="stat reveal"><b>0</b><span>需要的系統管理員權限</span></div>
   </div>
 </section>
@@ -329,7 +337,7 @@
     </details>
     <details class="reveal">
       <summary>會不會上傳我的資料？</summary>
-      <p>不會。Island 沒有帳號，也不收集任何使用資料。只有三個功能會連網：天氣（向 Open-Meteo 查詢，只送出你選的城市座標）、行事曆（只讀取你自己貼上的 iCal 網址）和檢查更新（一天一次向 GitHub 查詢最新版本號，不送出任何個人資料）。這三個都可以在設定裡關掉，關掉後它就完全不連網。程式碼都公開在 GitHub 上，可以自己檢查。</p>
+      <p>不會。Island 沒有帳號，也不收集任何使用資料。只有三個功能會連網：天氣（向 Open-Meteo 查詢，只送出你選的城市座標）、行事曆（只讀取你自己貼上的 iCal 網址）和檢查更新（一天一次向 GitHub 查詢最新版本號，不送出任何個人資料）。這三個都可以在設定裡關掉，關掉後它就完全不連網。通知功能會讀取 Windows 的通知，但內容只留在記憶體，不存檔也不上傳。程式碼都公開在 GitHub 上，可以自己檢查。</p>
     </details>
     <details class="reveal">
       <summary>看影片、玩遊戲時會跑出來擋畫面嗎？</summary>
