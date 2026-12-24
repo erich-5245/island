@@ -3,8 +3,22 @@
   const screen = document.querySelector('.screen');
   const wrap = document.querySelector('.island-wrap');
   const count = document.getElementById('count');
-  const STATES = 5;
+  const STATES = 6;
+  const NOTICE = 3; // the notification state
   const DESIGN_WIDTH = 620; // screen width at which the island is drawn 1:1
+
+  // Notification state: the message scrolls by (row), then opens into the list, and repeats.
+  let noticeTimer = 0;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function playNotice(on) {
+    clearTimeout(noticeTimer);
+    if (!on) { delete story.dataset.phase; return; }
+    const show = (phase) => {
+      story.dataset.phase = phase;
+      if (!still.matches) noticeTimer = setTimeout(show, phase === 'row' ? 6200 : 5500, phase === 'row' ? 'list' : 'row');
+    };
+    show(still.matches ? 'list' : 'row');
+  }
 
   // Pick the story state from how far the sticky section has been scrolled.
   let current = -1;
@@ -18,6 +32,7 @@
       current = i;
       story.dataset.state = String(i);
       count.textContent = String(i + 1).padStart(2, '0');
+      playNotice(i === NOTICE);
     }
   }
 

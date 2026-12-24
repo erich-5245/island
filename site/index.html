@@ -132,6 +132,22 @@
             <span class="live-time">24:59</span>
           </div>
 
+          <div class="view v-notice">
+            <span class="n-icon n-line">L</span>
+            <span class="n-app">LINE</span>
+            <div class="n-marquee"><span>小明：晚上一起吃飯嗎？車站旁邊新開了一家拉麵店，七點在門口等你</span></div>
+          </div>
+
+          <div class="view v-inbox">
+            <div class="tabs">
+              <span class="tab">時間</span><span class="tab">天氣</span><span class="tab">計時</span><span class="tab">Shelf</span><span class="tab on">通知</span>
+            </div>
+            <div class="n-head"><span>3 則通知</span><span>全部清除</span></div>
+            <div class="n-item"><span class="n-icon n-line">L</span><div><small class="new">LINE · 剛剛</small><div class="n-text"><b>小明</b>晚上一起吃飯嗎？車站旁邊新開了一家拉麵店</div></div></div>
+            <div class="n-item"><span class="n-icon n-discord">D</span><div><small class="new">Discord · 6 分鐘前</small><div class="n-text"><b>讀書會</b>明天改到八點開始</div></div></div>
+            <div class="n-item"><span class="n-icon n-mail">O</span><div><small>Outlook · 25 分鐘前</small><div class="n-text"><b>圖書館</b>您預約的書已經到館</div></div></div>
+          </div>
+
           <div class="view v-windows">
             <span class="app a-start"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg></span>
             <span class="divider"></span>
@@ -155,7 +171,7 @@
     </div>
 
     <div class="side">
-      <p class="count"><b id="count">01</b> / 05</p>
+      <p class="count"><b id="count">01</b> / 06</p>
       <div class="captions" aria-live="polite">
         <div class="cap" data-i="0">
           <p class="label">平常</p>
@@ -173,11 +189,16 @@
           <p>番茄鐘、檔案下載、麥克風正在被使用⋯⋯它們排成「小圓、長條、小圓」各自顯示，時間到了會主動提醒你。</p>
         </div>
         <div class="cap" data-i="3">
+          <p class="label">通知</p>
+          <h2>訊息來了，<br>看一眼就好。</h2>
+          <p>LINE、Discord 的訊息會從島上捲過去，點一下展開全部通知。打開 Windows 的「勿擾」，就只有島會告訴你。預設關閉，可在設定開啟。</p>
+        </div>
+        <div class="cap" data-i="4">
           <p class="label">視窗切換</p>
           <h2>開著的視窗，<br>從這裡找。</h2>
           <p>滑鼠在捷徑小圓上停 0.2 秒，旁邊就會展開所有開著的視窗，依程式分好組。點一下切過去，按中鍵直接關掉。</p>
         </div>
-        <div class="cap" data-i="4">
+        <div class="cap" data-i="5">
           <p class="label">時間</p>
           <h2>最常看的，<br>其實是時鐘。</h2>
           <p>字體、粗細和顏色都能換，也可以從你選的背景圖取色。天氣、計時、Shelf、捷徑、待辦，都在同一排分頁裡。</p>
@@ -314,7 +335,7 @@
   <div class="numbers-head reveal">
     <p class="label">效能</p>
     <h2>輕到你會忘記<br>它還在跑。</h2>
-    <p>隱藏時不做多餘的輪詢，只在事情真的發生時，才被系統叫醒。</p>
+    <p>隱藏時不做多餘的事，大部分功能只在事情真的發生時，才被系統叫醒。</p>
   </div>
   <div class="stats">
     <div class="stat reveal"><b>0.05<small>%</small></b><span>閒置時的 CPU（單核）</span></div>
@@ -333,7 +354,7 @@
   <div class="faq-list">
     <details class="reveal">
       <summary>會不會拖慢電腦？</summary>
-      <p>幾乎不會。隱藏時 CPU 大約 0.05%（單核），記憶體約 20–45 MB。它不會一直在背景檢查東西，而是等系統通知「有事發生了」才動作。</p>
+      <p>幾乎不會。隱藏時 CPU 大約 0.05%（單核），記憶體約 20–45 MB。大部分功能都是等系統通知「有事發生了」才動作，不會一直在背景檢查。例外是通知功能（預設關閉）：打開後每 2 秒會很輕地看一次有沒有新通知。</p>
     </details>
     <details class="reveal">
       <summary>會不會上傳我的資料？</summary>
