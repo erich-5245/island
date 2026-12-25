@@ -1,8 +1,8 @@
 /* Palette taken from the app icon (tools/app-icon/AtollIcons.cs, "Navy") */
 :root {
-  --sea-deep: #071126;
-  --sea: #0A1730;
-  --sea-mid: #12284A;
+  --sea-deep: #040A17;
+  --sea: #060F22;
+  --sea-mid: #0E2140;
   --lagoon: #1C3D66;
   --frame: #2A3E60;
   --sand: #E2C79C;
@@ -62,7 +62,7 @@ h1, h2 { margin: 0; font-family: var(--serif); font-weight: 900; color: var(--cr
   position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 50;
   display: flex; align-items: center;
   padding: 5px; border-radius: 999px;
-  background: rgba(7,17,38,.82);
+  background: rgba(4,10,23,.82);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
   box-shadow: 0 10px 30px rgba(0,0,0,.3);
@@ -405,7 +405,7 @@ h1, h2 { margin: 0; font-family: var(--serif); font-weight: 900; color: var(--cr
 .plugin-links a:hover { border-color: var(--sand); }
 .code-card {
   min-width: 0;
-  background: linear-gradient(180deg, #0E1E3A, var(--sea-deep));
+  background: linear-gradient(180deg, #0A1730, var(--sea-deep));
   border: 1px solid var(--frame); border-radius: 22px; overflow: hidden;
   box-shadow: 0 40px 100px rgba(0,0,0,.45);
 }
@@ -479,7 +479,7 @@ h1, h2 { margin: 0; font-family: var(--serif); font-weight: 900; color: var(--cr
 .dl-links a:hover { text-decoration: underline; }
 .smartscreen {
   max-width: 540px; margin-top: 32px;
-  background: rgba(7,17,38,.6); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px;
+  background: rgba(4,10,23,.6); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px;
 }
 .smartscreen summary { cursor: pointer; font-size: 15px; color: var(--text); }
 .smartscreen p { color: var(--muted); font-size: 14px; line-height: 1.8; margin: 12px 0 0; }

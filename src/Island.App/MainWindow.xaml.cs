@@ -30,7 +30,7 @@ public partial class MainWindow : Window, IShellController
 
     private static Duration PeekDuration => new(Ms(200));
     private static Duration ExpandDuration => new(Ms(340));
-    private static Duration CollapseDuration => new(Ms(260));
+    private static Duration CollapseDuration => ExpandDuration;   // 收回跟展開一樣快
 
     /// <summary>展開時每隔多久確認一次滑鼠是否還在島上(只在展開期間運作)。</summary>
     private static readonly TimeSpan LeaveCheckInterval = TimeSpan.FromMilliseconds(350);
@@ -650,13 +650,14 @@ public partial class MainWindow : Window, IShellController
     {
         ApplyCapsuleChrome();
         Capsule.CornerRadius = new CornerRadius(CollapsedRadius);
-        AnimateSize(to, CollapseDuration, new QuarticEase { EasingMode = EasingMode.EaseOut });
-        Fade(ExpandedLayer, 0, Ms(110), completed: () =>
+        // 平順的曲線,不要一開始就縮掉大半(看起來會太快)
+        AnimateSize(to, CollapseDuration, new CubicEase { EasingMode = EasingMode.EaseInOut });
+        Fade(ExpandedLayer, 0, Ms(150), completed: () =>
         {
             if (!IsExpanded) ExpandedLayer.Visibility = Visibility.Collapsed;
         });
         UpdateContent();
-        Fade(CollapsedLayer, 1, Ms(160), Ms(110));
+        Fade(CollapsedLayer, 1, Ms(200), Ms(150));
     }
 
     // ── 展開後往下延伸(內容比面板高的模組,例如通知) ────
@@ -735,7 +736,7 @@ public partial class MainWindow : Window, IShellController
     // ── 滑出 / 滑入 ──────────────────────────────────────
 
     private readonly TranslateTransform _slide = new();
-    private static Duration SlideOutDuration => new(Ms(230));
+    private static Duration SlideOutDuration => SlideInDuration;   // 滑出跟滑入一樣快
     private static Duration SlideInDuration => new(Ms(320));
 
     /// <summary>剛好完全離開螢幕上緣的位移(依目前高度)。</summary>
