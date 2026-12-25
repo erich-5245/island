@@ -1,7 +1,14 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <RootNamespace>Island.Modules.Media</RootNamespace>
+    <!-- 連結的 WindowFinder.cs 在這裡改用 Island.Modules.Media.Shared 命名空間,避免和捷徑模組的型別重複 -->
+    <DefineConstants>$(DefineConstants);SHARED_WINDOWFINDER</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 切到正在播放的程式:和捷徑模組用同一份找視窗 / 切前景的程式碼(各自編進自己的 dll,模組之間不互相參考) -->
+    <Compile Include="..\Island.Modules.Links\WindowFinder.cs" Link="Shared\WindowFinder.cs" />
+  </ItemGroup>
 
 </Project>

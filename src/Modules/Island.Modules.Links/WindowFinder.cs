@@ -3,7 +3,11 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
+#if SHARED_WINDOWFINDER
+namespace Island.Modules.Media.Shared;   // 播放模組連結的複本(見 Island.Modules.Media.csproj)
+#else
 namespace Island.Modules.Links;
+#endif
 
 /// <summary>一個開著的應用程式視窗。</summary>
 public sealed record AppWindow(IntPtr Handle, string Title, string ExePath, string? FolderPath);

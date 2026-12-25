@@ -110,8 +110,16 @@
                 <TextBlock x:Name="ArtistText" Grid.Row="1" FontSize="12" Foreground="{StaticResource Secondary}"
                            TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                 <DockPanel Grid.Row="2" VerticalAlignment="Bottom" LastChildFill="False">
-                    <TextBlock x:Name="AppText" DockPanel.Dock="Left" FontSize="10.5" Foreground="{StaticResource Dim}"
-                               VerticalAlignment="Center" />
+                    <!-- 來源:點一下切到正在播放的程式(Spotify App / 播 YouTube 的瀏覽器視窗) -->
+                    <Border x:Name="AppLink" DockPanel.Dock="Left" Background="Transparent" Cursor="Hand"
+                            Padding="0,3,6,3" VerticalAlignment="Center"
+                            MouseEnter="OnAppLinkEnter" MouseLeave="OnAppLinkLeave" MouseLeftButtonUp="OnAppLinkClick">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="AppText" FontSize="10.5" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AppArrow" Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="8.5" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,1,0,0" />
+                        </StackPanel>
+                    </Border>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,-6,-4">
                         <Button x:Name="PrevButton" Content="&#xE892;" Style="{StaticResource ControlButton}"
                                 Click="OnPrevClick" ToolTip="上一首" />

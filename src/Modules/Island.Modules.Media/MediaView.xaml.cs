@@ -30,6 +30,8 @@ public partial class MediaView : UserControl
         TitleText.Text = string.IsNullOrEmpty(s.Title) ? "(未知的標題)" : s.Title;
         ArtistText.Text = s.Artist;
         AppText.Text = s.AppName;
+        AppLink.Visibility = string.IsNullOrEmpty(s.AppName) ? Visibility.Collapsed : Visibility.Visible;
+        AppLink.ToolTip = $"切到 {s.AppName}";
 
         if (s.Thumbnail is not null)
         {
@@ -120,4 +122,25 @@ public partial class MediaView : UserControl
     private void OnPlayClick(object sender, RoutedEventArgs e) => _module.TogglePlayPause();
     private void OnNextClick(object sender, RoutedEventArgs e) => _module.Next();
     private void OnPrevClick(object sender, RoutedEventArgs e) => _module.Previous();
+
+    // 來源名稱:滑過時變亮,點一下切到那個程式
+    private void OnAppLinkEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        AppText.Foreground = Brushes.White;
+        AppArrow.Foreground = Brushes.White;
+        AppText.TextDecorations = TextDecorations.Underline;
+    }
+
+    private void OnAppLinkLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        AppText.Foreground = (Brush)FindResource("Dim");
+        AppArrow.Foreground = (Brush)FindResource("Dim");
+        AppText.TextDecorations = null;
+    }
+
+    private void OnAppLinkClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _module.SwitchToSource();
+    }
 }

@@ -375,6 +375,19 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         }
     }
 
+    /// <summary>切到正在播放的程式(播放分頁點來源名稱),然後收起島。</summary>
+    public void SwitchToSource()
+    {
+        var s = Current;
+        if (!s.HasSession) return;
+        Host.Collapse();
+        // 等島收起來、滑鼠離開後再切,避免切過去的視窗又被島的點擊處理搶回焦點
+        Host.Dispatcher.BeginInvoke(() =>
+        {
+            if (!SourceWindow.Activate(s.AppId, s.Title, Host.Log)) Host.Log($"媒體:切不到 {s.AppName}");
+        }, DispatcherPriority.Background);
+    }
+
     public void TogglePlayPause() => Run(s => s.TryTogglePlayPauseAsync().AsTask());
     public void Next() => Run(s => s.TrySkipNextAsync().AsTask());
     public void Previous() => Run(s => s.TrySkipPreviousAsync().AsTask());
