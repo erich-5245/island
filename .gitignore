@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Built from CHANGELOG.md by tools/site/make-changelog.py
+/site/changelog.html

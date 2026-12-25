@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>版本紀錄 — Island</title>
+<meta name="description" content="Island 每一版新增和改善了什麼。最新版本：{{latest}}。">
+<meta name="theme-color" content="#0A1730">
+<link rel="canonical" href="https://erich-5245.github.io/island/changelog.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Island">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:url" content="https://erich-5245.github.io/island/changelog.html">
+<meta property="og:title" content="版本紀錄 — Island">
+<meta property="og:description" content="Island 每一版新增和改善了什麼。">
+<meta property="og:image" content="https://erich-5245.github.io/island/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="isle open" aria-label="網站導覽">
+  <a class="isle-head isle-back" href="./"><span aria-hidden="true">←</span><img src="assets/icon.png" alt="" width="24" height="24"><span>回到 Island</span></a>
+  <div class="isle-links"><a class="isle-dl" href="./#download">下載</a></div>
+</nav>
+
+<main class="log">
+  <header class="log-top">
+    <h1>版本紀錄</h1>
+    <p>Island 每一版新增和改善了什麼。</p>
+  </header>
+
+  <ol class="log-list">
+{{releases}}
+  </ol>
+
+  <div class="log-end">
+    <a class="btn-sand" href="./#download">下載最新版 {{latest}}</a>
+    <a class="btn-quiet" href="https://github.com/erich-5245/island/releases">到 GitHub 找舊版安裝檔</a>
+  </div>
+</main>
+
+<footer class="footer">
+  <p class="maker">由 <a href="https://erich-5245.github.io/">洪翊宸 Eric Hung</a> 製作</p>
+  <p>Island 是開源專案，以 MIT 授權釋出 · <a href="https://github.com/erich-5245/island">GitHub</a></p>
+  <p class="fine">Island 為獨立專案，與 Apple Inc. 或 Microsoft Corporation 無任何關聯。</p>
+</footer>
+
+</body>
+</html>
