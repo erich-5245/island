@@ -6,7 +6,8 @@
   const stops = document.querySelectorAll('.stop');
   const STATES = 6;
   const NOTICE = 3; // the notification state
-  const DESIGN_WIDTH = 620; // screen width at which the island is drawn 1:1
+  const DESIGN_WIDTH = 492; // screen width at which the island has the app's own size
+  const MAX_ZOOM = 1.26;
 
   // Notification state: the message scrolls by, a click opens the list, and resting
   // the mouse on it extends the panel. Everything has been shown after about 4 seconds.
@@ -55,9 +56,9 @@
     }
   }
 
-  // Shrink the island on small screens so it keeps the same proportion.
+  // Zoom the island with the screen it sits on, so it keeps the same proportion.
   function onResize() {
-    const s = Math.min(1, screen.clientWidth / DESIGN_WIDTH);
+    const s = Math.min(MAX_ZOOM, screen.clientWidth / DESIGN_WIDTH);
     wrap.style.setProperty('--s', s.toFixed(3));
     onScroll();
   }
