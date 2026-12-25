@@ -8,7 +8,7 @@ using Island.Core;
 namespace Island.Modules.Links;
 
 /// <summary>
-/// 設定視窗的「捷徑」頁:目前的捷徑(排序、移除)、從開著的視窗加入、瀏覽程式 / 資料夾、輸入網址。
+/// 設定視窗的「捷徑」頁:目前的捷徑(拖曳排序、移除)、從開著的視窗加入、瀏覽程式 / 資料夾、輸入網址。
 /// </summary>
 internal sealed class LinksSettingsView : StackPanel
 {
@@ -28,6 +28,7 @@ internal sealed class LinksSettingsView : StackPanel
         var currentCard = Card();
         var cp = new StackPanel();
         cp.Children.Add(Title("目前的捷徑"));
+        cp.Children.Add(Caption("按住一列上下拖曳調整順序(也就是 Ctrl+Alt+1…9 的順序)。"));
         cp.Children.Add(_current);
         currentCard.Child = cp;
         Children.Add(currentCard);
@@ -116,6 +117,7 @@ internal sealed class LinksSettingsView : StackPanel
             return;
         }
         var circles = _module.CircleItems;
+        var rows = new List<FrameworkElement>();
         for (int i = 0; i < _module.Items.Count; i++)
         {
             var item = _module.Items[i];
@@ -125,13 +127,18 @@ internal sealed class LinksSettingsView : StackPanel
             var star = IconButton(isCircle ? "" : "", isCircle ? "取消小圓" : "設為小圓(最多兩個)", true, () => _module.ToggleCircle(item));
             if (isCircle) star.SetResourceReference(Control.ForegroundProperty, IslandTheme.Accent);
             actions.Children.Add(star);
-            actions.Children.Add(IconButton("\uE70E", "往前", i > 0, () => _module.Move(item, -1)));
-            actions.Children.Add(IconButton("\uE70D", "往後", i < _module.Items.Count - 1, () => _module.Move(item, +1)));
             actions.Children.Add(IconButton("\uE711", "移除", true, () => _module.Remove(item)));
+            actions.Children.Add(IslandDragReorder.Handle());
             DockPanel.SetDock(actions, Dock.Right);
             row.Children.Insert(0, actions);
-            _current.Children.Add(row);
+            row.Margin = new Thickness(0);
+            // 每列包一層:拖起來時有底色、圓角
+            var holder = new Border { Child = row, CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 3, 6, 3), Margin = new Thickness(-6, 5, -6, 0) };
+            rows.Add(holder);
+            _current.Children.Add(holder);
         }
+        // 按住一列上下拖曳排序(放開後清單會重建)
+        _ = new IslandDragReorder(_current, rows, (from, to) => _module.Move(_module.Items[from], to - from));
     }
 
     private void BuildWindows()

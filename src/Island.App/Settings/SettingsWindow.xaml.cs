@@ -251,7 +251,7 @@ public partial class SettingsWindow : Window
                     Save();
                 }));
             }
-            controls.Children.Add(DragReorder.Handle());
+            controls.Children.Add(IslandDragReorder.Handle());
             row.Children.Add(controls);
             row.Children.Add(new TextBlock { Text = module.Title, Style = (Style)FindResource(IslandTheme.SettingsTitleText), VerticalAlignment = VerticalAlignment.Center });
 
@@ -261,7 +261,7 @@ public partial class SettingsWindow : Window
         }
 
         // 按住卡片上下拖曳排序;放開就存
-        _ = new DragReorder(p, cards, (from, to) =>
+        _ = new IslandDragReorder(p, cards, (from, to) =>
         {
             var id = order[from];
             order.RemoveAt(from);
@@ -299,12 +299,12 @@ public partial class SettingsWindow : Window
                 Save();
                 NeedRestart();
             }));
-            controls.Children.Add(DragReorder.Handle());
+            controls.Children.Add(IslandDragReorder.Handle());
             var card = Card(title, caption, controls);
             cards.Add(card);
             p.Children.Add(card);
         }
-        _ = new DragReorder(p, cards, (from, to) =>
+        _ = new IslandDragReorder(p, cards, (from, to) =>
         {
             var id = ids[from];
             ids.RemoveAt(from);

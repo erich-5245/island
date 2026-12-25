@@ -6,14 +6,16 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
-namespace Island.App.Settings;
+namespace Island.Core;
 
 /// <summary>
 /// 拖曳排序(像 iPhone 的編輯清單):按住一張卡片上下拖,其他卡片滑開讓位,放開就排好。
 /// 卡片要在同一個 Panel 裡、連續排列。卡片上的按鈕 / 下拉選單 / 開關自己會處理點擊,不會開始拖曳。
 /// 拖到清單上下緣時,外層的 ScrollViewer 會跟著捲動。只在拖曳期間有計時器,平常不做任何事。
+/// 沒有底色的列(例如卡片裡的一行)拖起來時會暫時加上卡片底色,浮在其他列上面才看得清楚。
+/// 外掛的設定頁也可以用:<c>new IslandDragReorder(panel, rows, (from, to) =&gt; …)</c>,每列放一個 <see cref="Handle"/> 提示可以拖。
 /// </summary>
-internal sealed class DragReorder
+public sealed class IslandDragReorder
 {
     private const double StartDistance = 4;     // 移動超過幾 px 才算開始拖(避免點一下就動)
     private const double EdgeZone = 40;         // 離捲動區上下緣多近時自動捲動
@@ -36,7 +38,7 @@ internal sealed class DragReorder
     private readonly Dictionary<FrameworkElement, double> _shifts = [];
 
     /// <param name="moved">放開後呼叫(原本位置, 新位置);卡片已經在 Panel 裡移好了。</param>
-    public DragReorder(Panel panel, IEnumerable<FrameworkElement> items, Action<int, int> moved)
+    public IslandDragReorder(Panel panel, IEnumerable<FrameworkElement> items, Action<int, int> moved)
     {
         _panel = panel;
         _items = items.ToList();
@@ -44,6 +46,8 @@ internal sealed class DragReorder
         foreach (var item in _items)
         {
             item.RenderTransform = new TranslateTransform();
+            if (item is Border { Background: null } b) b.Background = Brushes.Transparent;   // 空白處也要能按住
+            else if (item is Panel { Background: null } pnl) pnl.Background = Brushes.Transparent;
             item.MouseLeftButtonDown += OnDown;
             item.MouseMove += OnMove;
             item.MouseLeftButtonUp += (_, _) => Finish();
@@ -94,6 +98,7 @@ internal sealed class DragReorder
         _heights = _items.Select(i => i.ActualHeight).ToArray();
         _slot = _heights[_from] + _pressed!.Margin.Top + _pressed.Margin.Bottom;
         Panel.SetZIndex(_pressed, 10);
+        Lift(_pressed, true);
         _pressed.Effect = new DropShadowEffect { BlurRadius = 18, ShadowDepth = 3, Opacity = 0.45, Color = Colors.Black };
 
         _scroller = FindScroller(_panel);
@@ -169,6 +174,7 @@ internal sealed class DragReorder
         }
         _shifts.Clear();
         Panel.SetZIndex(item, 0);
+        Lift(item, false);
         item.Effect = null;
 
         if (_target == _from) return;
@@ -178,6 +184,25 @@ internal sealed class DragReorder
         _items.RemoveAt(_from);
         _items.Insert(_target, item);
         _moved(_from, _target);
+    }
+
+    private Brush? _savedBackground;
+
+    /// <summary>透明的列拖起來時暫時換成卡片底色(放開還原)。</summary>
+    private void Lift(FrameworkElement item, bool on)
+    {
+        if (item is not Border border) return;
+        if (on)
+        {
+            if (border.Background is SolidColorBrush { Color.A: > 0 }) { _savedBackground = null; return; }
+            _savedBackground = border.Background;
+            border.SetResourceReference(Border.BackgroundProperty, "Settings.CardBg");
+        }
+        else if (_savedBackground is not null)
+        {
+            border.Background = _savedBackground;
+            _savedBackground = null;
+        }
     }
 
     private static ScrollViewer? FindScroller(DependencyObject start)
