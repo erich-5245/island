@@ -233,12 +233,25 @@ internal sealed class FlowingLight : Grid
     internal static Color Glow(Color c, int variant)
     {
         var (h, s, l) = ToHsl(c);
-        if (s >= 0.08) s = Math.Min(1, s * 1.15 + 0.05);      // 灰色維持灰色
+        bool pale = l > 0.72;
+        // 色彩的「濃度」看 chroma(最亮和最暗通道的差),不看 HSL 飽和度:
+        // 接近白色的淡粉、米白,HSL 飽和度會很高,直接拿去調暗會變成很濃的桃紅、金黃
+        double chroma = s * (1 - Math.Abs(2 * l - 1));
+        bool gray = s < 0.08 || chroma < 0.035;
+        if (!gray) s = Math.Min(1, s * 1.15 + 0.05);
         // 灰白色的光要亮一點才看得出來(暗灰在黑底上幾乎看不到);有顏色的只拉到看得到的範圍
-        l = s < 0.08 ? Math.Clamp(l, 0.55, 0.8) : Math.Clamp(l, 0.38, 0.72);
+        l = gray ? Math.Clamp(l, 0.55, 0.8) : Math.Clamp(l, 0.38, 0.72);
         l += variant switch { 1 => 0.12, 2 => -0.1, 3 => 0.06, _ => 0 };
+        l = Math.Clamp(l, 0.3, 0.82);
+        if (gray) s = Math.Min(s, 0.06);
+        else if (pale)
+        {
+            // 淡色調暗時保持差不多的濃度(稍微加強一點才看得出色調),粉彩還是粉彩
+            double room = 1 - Math.Abs(2 * l - 1);
+            if (room > 0) s = Math.Min(s, chroma * 1.7 / room);
+        }
         if (s >= 0.15) h = (h + variant switch { 1 => 10, 2 => -10, 3 => 5, _ => 0 } + 360) % 360;
-        return FromHsl(h, s, Math.Clamp(l, 0.3, 0.82));
+        return FromHsl(h, s, l);
     }
 
     /// <summary>光的濃度:有顏色的濃一點;灰白色太濃會像一片白霧,淡一點。</summary>

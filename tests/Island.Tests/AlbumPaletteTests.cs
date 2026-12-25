@@ -124,6 +124,29 @@ public class AlbumPaletteTests
     }
 
     [Fact]
+    public void Pale_covers_give_soft_glow_not_strong_color()
+    {
+        // 幾乎全白的淡粉、米白封面:光要是淡淡的粉、米色,不能變成濃桃紅、金黃
+        foreach (var pale in new[] { Color.FromRgb(0xFC, 0xDE, 0xE1), Color.FromRgb(0xFD, 0xF8, 0xE6) })
+        {
+            var g = FlowingLight.Glow(pale, 0);
+            int spread = Math.Max(g.R, Math.Max(g.G, g.B)) - Math.Min(g.R, Math.Min(g.G, g.B));
+            Assert.InRange(spread, 8, 0x50);
+        }
+    }
+
+    [Fact]
+    public void White_border_does_not_take_the_main_glow()
+    {
+        // 大白框 + 中間紫色照片:紫色排第一(拿到最大團的光),白色還是留著
+        var palette = AlbumColor.GlowPalette(Pixels(
+            (Color.FromRgb(0xFF, 0xFE, 0xFF), 330), (Color.FromRgb(0x91, 0x64, 0x8E), 150),
+            (Color.FromRgb(0xCB, 0xAD, 0xCD), 60)));
+        Assert.True(palette[0].R < 0xD0);
+        Assert.Contains(palette, c => c.R > 0xF0 && c.G > 0xF0);
+    }
+
+    [Fact]
     public void Glow_palette_skips_muddy_dark_colors_when_others_exist()
     {
         var palette = AlbumColor.GlowPalette(Pixels(

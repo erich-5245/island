@@ -160,7 +160,7 @@ internal static class AlbumColor
         {
             double share = count2 / (double)n;
             if (share < 0.03) continue;
-            var (hue, _, light) = Hsl(c);
+            var (hue, sat, light) = Hsl(c);
             candidates.Add((c, share * (0.5 + Math.Min(light, 0.7)) * mutedWeight, false, hue));
         }
 
@@ -168,9 +168,10 @@ internal static class AlbumColor
         var picked = new List<(RGB Color, bool Vivid, double Hue)>();
         // 「髒暗色」= 暗又不鮮豔(例如黑褐色背景);深藍、深紅這種暗但有顏色的照用(調亮後很好看)
         bool IsDark(RGB c) { var (_, sat, light) = Hsl(c); return light < 0.25 && sat < 0.3; }
-        var ordered = candidates.Where(c => !IsDark(c.Color)).OrderByDescending(c => c.Score)
-            .Concat(candidates.Where(c => IsDark(c.Color)).OrderByDescending(c => c.Score))
-            .ToList();
+        // 接近純白(像封面的白框、白底)排在其他顏色後面:還是會用,但讓中間的顏色拿到大團的光
+        bool IsWhite(RGB c) { var (_, sat, light) = Hsl(c); return light > 0.9 && sat * (1 - Math.Abs(2 * light - 1)) < 0.05; }
+        int Tier(RGB c) => IsDark(c) ? 2 : IsWhite(c) ? 1 : 0;
+        var ordered = candidates.OrderBy(c => Tier(c.Color)).ThenByDescending(c => c.Score).ToList();
         foreach (var c in ordered)
         {
             if (picked.Count >= count) break;
