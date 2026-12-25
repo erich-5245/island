@@ -114,7 +114,18 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         System.Windows.Controls.Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
         card.Child = grid;
-        return card;
+
+        var page = new System.Windows.Controls.StackPanel();
+        page.Children.Add(card);
+        page.Children.Add(IslandSettingsUI.ToggleCard("流動光影",
+            "播放分頁的背景用專輯封面的顏色做成慢慢流動的光。只在展開、停在播放分頁而且正在播放時流動;Windows 關掉「動畫效果」時也會自動關掉。",
+            _options.FlowingLight, on =>
+            {
+                _options.FlowingLight = on;
+                _options.Save(Host.GetModuleDataDirectory(Id));
+                UpdateGlow();
+            }));
+        return page;
     }
 
     public bool IsCompactRelevant => _activityActive;
@@ -235,7 +246,8 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                 if (version != _mediaVersion) return;   // 等待期間又換歌了,交給下一次
                 var thumb = await LoadThumbnailAsync(props?.Thumbnail);
                 if (version != _mediaVersion) return;
-                var albumColor = AlbumColor.Extract(thumb as BitmapSource);
+                var palette = AlbumColor.Palette(thumb as BitmapSource);
+                Color? albumColor = palette.Count > 0 ? palette[0] : null;
                 Host.Log($"媒體:{props?.Title} 封面主色 {(albumColor?.ToString() ?? "無(灰階/無封面)")}");
                 snapshot = ReadPlayback(session, snapshot with
                 {
@@ -243,6 +255,7 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                     Artist = string.IsNullOrEmpty(props?.Artist) ? props?.AlbumArtist ?? "" : props!.Artist,
                     Thumbnail = thumb,
                     AlbumColor = albumColor,
+                    AlbumPalette = palette,
                 });
             }
 
@@ -306,6 +319,7 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         Current = snapshot;
         UpdateAccent();
         _view?.Update(snapshot);
+        UpdateGlow();
         _activityView?.Update(snapshot);
         _compactView?.Update(snapshot);
         UpdateProgressTimer();
@@ -433,6 +447,7 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         _view?.ShowVolume(_volume.Level, _volume.Muted, _volumeOpen);
         Volatile.Write(ref _expandedFlag, 1);
         _view?.Update(Current);
+        UpdateGlow();
         UpdateProgressTimer();
         ScheduleRefresh();   // 收合期間略過了時間軸更新,展開時重新讀一次
     }
@@ -443,7 +458,19 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         _volumeOpen = false;
         _volume.Close();
         Volatile.Write(ref _expandedFlag, 0);
+        UpdateGlow();
         UpdateProgressTimer();
+    }
+
+    /// <summary>
+    /// 流動光影只在「展開 + 停在播放分頁(外殼換分頁時會呼叫 OnCollapsed)+ 正在播放」時流動;
+    /// 設定關掉、或 Windows 關掉「動畫效果」時整層不顯示。
+    /// </summary>
+    private void UpdateGlow()
+    {
+        if (_view is null) return;
+        bool on = _options.FlowingLight && SystemParameters.ClientAreaAnimation;
+        _view.SetGlow(on, _expanded && Current.IsPlaying, Current);
     }
 
     private void UpdateProgressTimer()
@@ -495,6 +522,8 @@ public sealed record MediaSnapshot
     public ImageSource? Thumbnail { get; init; }
     /// <summary>封面代表色;黑白封面為 null。</summary>
     public Color? AlbumColor { get; init; }
+    /// <summary>封面的幾個主要顏色(第一個 = <see cref="AlbumColor"/>);黑白封面是空的。</summary>
+    public IReadOnlyList<Color> AlbumPalette { get; init; } = [];
     public bool IsPlaying { get; init; }
     public bool CanPrevious { get; init; }
     public bool CanNext { get; init; }
@@ -523,6 +552,8 @@ public sealed record MediaSnapshot
 internal sealed class MediaOptions
 {
     public bool Visualizer { get; set; } = true;
+    /// <summary>播放分頁背景的流動光影。</summary>
+    public bool FlowingLight { get; set; } = true;
 
     private static readonly System.Text.Json.JsonSerializerOptions JsonOptions = new()
     {

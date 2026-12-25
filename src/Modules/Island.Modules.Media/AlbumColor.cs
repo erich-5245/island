@@ -7,15 +7,19 @@ namespace Island.Modules.Media;
 /// 從專輯封面取出「代表色」:把畫面縮到 24×24,依色相分 24 格,
 /// 每個像素以「飽和度 × 不太暗也不太亮」加權投票,取得分最高那格的平均色。
 /// 黑白或灰階封面回傳 null(外殼會使用中性色)。只在換歌時算一次,成本很低。
+/// <see cref="Palette"/> 另外取出最多 3 個彼此色相不同的顏色,給播放分頁的流動光影用。
 /// </summary>
 internal static class AlbumColor
 {
     private const int Sample = 24;
     private const int Buckets = 24;
 
-    public static Color? Extract(BitmapSource? image)
+    public static Color? Extract(BitmapSource? image) => Palette(image) is [var first, ..] ? first : null;
+
+    /// <summary>得分最高的幾個色相(第一個就是代表色);黑白封面回傳空清單。</summary>
+    public static IReadOnlyList<Color> Palette(BitmapSource? image, int count = 3)
     {
-        if (image is null) return null;
+        if (image is null) return [];
         try
         {
             var scaled = new TransformedBitmap(image,
@@ -49,17 +53,28 @@ internal static class AlbumColor
                 sumB[bucket] += b * weight;
             }
 
-            int best = 0;
-            for (int i = 1; i < Buckets; i++) if (score[i] > score[best]) best = i;
+            var order = Enumerable.Range(0, Buckets).OrderByDescending(i => score[i]).ToArray();
+            int best = order[0];
             // 有顏色的像素太少(例如黑白封面加一點點彩色字)→ 視為中性
-            if (score[best] < w * h * 0.04) return null;
+            if (score[best] < w * h * 0.04) return [];
 
-            double k = 255 / score[best];
-            return Color.FromRgb((byte)(sumR[best] * k), (byte)(sumG[best] * k), (byte)(sumB[best] * k));
+            var picked = new List<int> { best };
+            foreach (int i in order.Skip(1))
+            {
+                if (picked.Count >= count || score[i] < score[best] * 0.12) break;
+                // 和已選的色相至少差 2 格(30°),不然看起來是同一個顏色
+                if (picked.Any(p => Math.Min(Math.Abs(p - i), Buckets - Math.Abs(p - i)) < 2)) continue;
+                picked.Add(i);
+            }
+            return picked.Select(i =>
+            {
+                double k = 255 / score[i];
+                return Color.FromRgb((byte)Math.Min(255, sumR[i] * k), (byte)Math.Min(255, sumG[i] * k), (byte)Math.Min(255, sumB[i] * k));
+            }).ToList();
         }
         catch
         {
-            return null;
+            return [];
         }
     }
 }

@@ -1,6 +1,7 @@
 <UserControl x:Class="Island.Modules.Media.MediaView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Island.Modules.Media">
 
     <UserControl.Resources>
         <SolidColorBrush x:Key="Secondary" Color="#9A9A9A" />
@@ -79,6 +80,9 @@
     </UserControl.Resources>
 
     <Grid>
+        <!-- 流動光影(在最底下;往外延伸到面板邊緣,邊緣自己淡出) -->
+        <local:FlowingLight x:Name="Glow" Margin="-12,-4,-12,-10" Visibility="Collapsed" />
+
         <!-- 有播放中的媒體 -->
         <Grid x:Name="Body" VerticalAlignment="Center" Margin="2,0,2,4">
             <Grid.RowDefinitions>
@@ -115,9 +119,9 @@
                             Padding="0,3,6,3" VerticalAlignment="Center"
                             MouseEnter="OnAppLinkEnter" MouseLeave="OnAppLinkLeave" MouseLeftButtonUp="OnAppLinkClick">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="AppText" FontSize="10.5" Foreground="{StaticResource Dim}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="AppText" FontSize="10.5" Foreground="{StaticResource Secondary}" VerticalAlignment="Center" />
                             <TextBlock x:Name="AppArrow" Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                       FontSize="8.5" Foreground="{StaticResource Dim}" VerticalAlignment="Center" Margin="4,1,0,0" />
+                                       FontSize="8.5" Foreground="{StaticResource Secondary}" VerticalAlignment="Center" Margin="4,1,0,0" />
                         </StackPanel>
                     </Border>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,-6,-4">

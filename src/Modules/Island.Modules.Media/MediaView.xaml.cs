@@ -72,6 +72,23 @@ public partial class MediaView : UserControl
     private static string Format(TimeSpan t) =>
         t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
 
+    // ── 流動光影 ─────────────────────────────────────────
+
+    /// <summary>on = 設定開著且 Windows 動畫效果開著;flowing = 看得到而且正在播放。</summary>
+    public void SetGlow(bool on, bool flowing, MediaSnapshot s)
+    {
+        bool show = on && s.HasSession && Body.Visibility == Visibility.Visible;
+        if (!show)
+        {
+            if (Glow.IsRunning) Glow.Pause();
+            Glow.Visibility = Visibility.Collapsed;
+            return;
+        }
+        Glow.Visibility = Visibility.Visible;
+        Glow.SetPalette(s.AlbumPalette);
+        if (flowing) Glow.Run(); else Glow.Pause();
+    }
+
     // ── 音量 ─────────────────────────────────────────────
 
     private bool _settingVolume;   // 程式自己設定滑桿時,不要回寫到系統
@@ -133,8 +150,8 @@ public partial class MediaView : UserControl
 
     private void OnAppLinkLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        AppText.Foreground = (Brush)FindResource("Dim");
-        AppArrow.Foreground = (Brush)FindResource("Dim");
+        AppText.Foreground = (Brush)FindResource("Secondary");
+        AppArrow.Foreground = (Brush)FindResource("Secondary");
         AppText.TextDecorations = null;
     }
 
