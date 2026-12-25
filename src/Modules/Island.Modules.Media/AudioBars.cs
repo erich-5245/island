@@ -11,6 +11,29 @@ namespace Island.Modules.Media;
 /// </summary>
 internal sealed class AudioMeter : IDisposable
 {
+    /// <summary>
+    /// 把 COM 指標包成「只屬於這裡」的 .NET 物件,並放掉原本的參考。
+    /// 系統會把同一個音訊裝置 / 音量物件交給 Island 裡的每個模組;用一般方式包裝時 .NET 會共用同一個包裝,
+    /// 別的模組在其他執行緒建立的包裝在這裡轉型會失敗(InvalidCastException 0x80004002)。
+    /// </summary>
+    private static object Unique(IntPtr p)
+    {
+        try { return Marshal.GetUniqueObjectForIUnknown(p); }
+        finally { Marshal.Release(p); }
+    }
+
+    /// <summary>建立自己專用的 MMDeviceEnumerator(系統在同一個程式裡只給一個,別的模組可能已經在其他執行緒包裝過)。</summary>
+    private static IMMDeviceEnumerator NewEnumerator()
+    {
+        var clsid = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        var iid = typeof(IMMDeviceEnumerator).GUID;
+        Marshal.ThrowExceptionForHR(CoCreateInstance(ref clsid, IntPtr.Zero, 1 /* CLSCTX_INPROC_SERVER */, ref iid, out var p));
+        return (IMMDeviceEnumerator)Unique(p);
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, int clsCtx, ref Guid iid, out IntPtr obj);
+
     private IAudioMeterInformation? _meter;
 
     public bool Open()
@@ -18,15 +41,16 @@ internal sealed class AudioMeter : IDisposable
         if (_meter is not null) return true;
         try
         {
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            var enumerator = NewEnumerator();
             try
             {
-                if (enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 1 /* eMultimedia */, out var device) != 0) return false;
+                if (enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 1 /* eMultimedia */, out var devicePtr) != 0) return false;
+                var device = (IMMDevice)Unique(devicePtr);
                 var iid = typeof(IAudioMeterInformation).GUID;
                 int hr = device.Activate(ref iid, 23 /* CLSCTX_ALL */, IntPtr.Zero, out var obj);
                 Marshal.ReleaseComObject(device);
                 if (hr != 0) return false;
-                _meter = (IAudioMeterInformation)obj;
+                _meter = (IAudioMeterInformation)Unique(obj);
                 return true;
             }
             finally
@@ -64,14 +88,14 @@ internal sealed class AudioMeter : IDisposable
     private interface IMMDeviceEnumerator
     {
         [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IntPtr endpoint);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams,
-            [MarshalAs(UnmanagedType.IUnknown)] out object anInterface);
+            out IntPtr anInterface);
     }
 
     [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

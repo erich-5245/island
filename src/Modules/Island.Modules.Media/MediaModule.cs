@@ -429,6 +429,7 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
     {
         _expanded = true;
         _volumeOpen = _volume.Open();   // 每次重新取得預設裝置,插拔耳機後也正確
+        if (!_volumeOpen) Host.Log($"媒體:讀不到系統音量 {_volume.LastError}");
         _view?.ShowVolume(_volume.Level, _volume.Muted, _volumeOpen);
         Volatile.Write(ref _expandedFlag, 1);
         _view?.Update(Current);

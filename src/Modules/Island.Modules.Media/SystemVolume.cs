@@ -9,6 +9,29 @@ namespace Island.Modules.Media;
 /// </summary>
 internal sealed class SystemVolume : IDisposable
 {
+    /// <summary>
+    /// 把 COM 指標包成「只屬於這裡」的 .NET 物件,並放掉原本的參考。
+    /// 系統會把同一個音訊裝置 / 音量物件交給 Island 裡的每個模組;用一般方式包裝時 .NET 會共用同一個包裝,
+    /// 別的模組在其他執行緒建立的包裝在這裡轉型會失敗(InvalidCastException 0x80004002)。
+    /// </summary>
+    private static object Unique(IntPtr p)
+    {
+        try { return Marshal.GetUniqueObjectForIUnknown(p); }
+        finally { Marshal.Release(p); }
+    }
+
+    /// <summary>建立自己專用的 MMDeviceEnumerator(系統在同一個程式裡只給一個,別的模組可能已經在其他執行緒包裝過)。</summary>
+    private static IMMDeviceEnumerator NewEnumerator()
+    {
+        var clsid = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        var iid = typeof(IMMDeviceEnumerator).GUID;
+        Marshal.ThrowExceptionForHR(CoCreateInstance(ref clsid, IntPtr.Zero, 1 /* CLSCTX_INPROC_SERVER */, ref iid, out var p));
+        return (IMMDeviceEnumerator)Unique(p);
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, int clsCtx, ref Guid iid, out IntPtr obj);
+
     /// <summary>自己調整音量時帶的識別碼,收到通知時用來忽略自己造成的變更。</summary>
     private static readonly Guid OwnContext = new("5B2B6D0C-6B5A-4C55-9A41-0D3C6E2B7A11");
 
@@ -18,18 +41,22 @@ internal sealed class SystemVolume : IDisposable
     /// <summary>音量或靜音被「其他地方」改變時觸發(背景執行緒)。參數:音量 0~1、是否靜音。</summary>
     public event Action<float, bool>? ExternalChange;
 
+    /// <summary>上次 <see cref="Open"/> 失敗的原因(給 log 用);成功時是 null。</summary>
+    public string? LastError { get; private set; }
+
     public bool Open()
     {
         Close();
         try
         {
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            var enumerator = NewEnumerator();
             try
             {
-                Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var device));
+                Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var devicePtr));
+                var device = (IMMDevice)Unique(devicePtr);
                 var iid = typeof(IAudioEndpointVolume).GUID;
                 Marshal.ThrowExceptionForHR(device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj));
-                _endpoint = (IAudioEndpointVolume)obj;
+                _endpoint = (IAudioEndpointVolume)Unique(obj);
                 Marshal.ReleaseComObject(device);
             }
             finally
@@ -39,10 +66,12 @@ internal sealed class SystemVolume : IDisposable
 
             _callback = new Callback(this);
             _endpoint.RegisterControlChangeNotify(_callback);
+            LastError = null;
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            LastError = $"{ex.GetType().Name} 0x{ex.HResult:X8}";
             Close();
             return false;
         }
@@ -118,14 +147,14 @@ internal sealed class SystemVolume : IDisposable
     private interface IMMDeviceEnumerator
     {
         [PreserveSig] int EnumAudioEndpoints(EDataFlow dataFlow, int stateMask, out IntPtr devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice endpoint);
+        [PreserveSig] int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IntPtr endpoint);
     }
 
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams,
-            [MarshalAs(UnmanagedType.IUnknown)] out object anInterface);
+            out IntPtr anInterface);
     }
 
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
