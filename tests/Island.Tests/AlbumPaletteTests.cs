@@ -146,6 +146,46 @@ public class AlbumPaletteTests
         Assert.Contains(palette, c => c.R > 0xF0 && c.G > 0xF0);
     }
 
+    private static double Hue(Color c)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
+        if (d == 0) return 0;
+        double h = max == r ? (g - b) / d % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        return (h * 60 + 360) % 360;
+    }
+
+    [Fact]
+    public void Glow_palette_keeps_two_close_hues_apart_when_a_few_pixels_sit_between_them()
+    {
+        // 紅(0°)和橘(約 37°)中間夾一個過渡像素(約 20°):不能被合成一個紅橘色
+        var palette = AlbumColor.GlowPalette(Pixels(
+            (Color.FromRgb(220, 40, 40), 150), (Color.FromRgb(220, 150, 40), 150),
+            (Color.FromRgb(220, 100, 40), 1), (Color.FromRgb(0x80, 0x80, 0x80), 275)));
+        Assert.Contains(palette, c => Hue(c) < 8 || Hue(c) > 352);
+        Assert.Contains(palette, c => Hue(c) is > 30 and < 45);
+    }
+
+    [Fact]
+    public void Glow_palette_respects_small_counts_and_empty_covers()
+    {
+        var gray = Color.FromRgb(0x80, 0x80, 0x80);
+        var one = AlbumColor.GlowPalette(Pixels((gray, 400), (Colors.Red, 40), (Colors.Blue, 40)), count: 1);
+        Assert.Single(one);
+        Assert.Empty(AlbumColor.GlowPalette(Pixels((Colors.Black, 576))));   // 全黑
+        Assert.Empty(AlbumColor.GlowPalette((BitmapSource?)null));
+    }
+
+    [Fact]
+    public void Glow_palette_reads_real_images_in_the_right_channel_order()
+    {
+        var red = Color.FromRgb(200, 40, 40);
+        var blue = Color.FromRgb(40, 70, 200);
+        var palette = AlbumColor.GlowPalette(Image(red, blue));
+        Assert.Contains(palette, c => c.R > c.B + 80);
+        Assert.Contains(palette, c => c.B > c.R + 80);
+    }
+
     [Fact]
     public void Glow_palette_skips_muddy_dark_colors_when_others_exist()
     {

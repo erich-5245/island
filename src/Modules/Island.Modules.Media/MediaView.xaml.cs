@@ -83,7 +83,7 @@ public partial class MediaView : UserControl
         bool show = on && s.HasSession && Body.Visibility == Visibility.Visible;
         if (!show)
         {
-            if (Glow.IsRunning) Glow.Pause();
+            if (Glow.IsRunning) Glow.Pause(animate: false);   // 馬上就要隱藏,不用淡出
             Glow.Visibility = Visibility.Collapsed;
             return;
         }

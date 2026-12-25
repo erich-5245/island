@@ -38,6 +38,8 @@ public static class IslandTheme
     public const string SettingsTextBox = "Island.Settings.TextBox";
     /// <summary>一列設定的外框(深灰圓角卡片)。</summary>
     public const string SettingsCard = "Island.Settings.Card";
+    /// <summary>卡片的底色(筆刷)。</summary>
+    public const string SettingsCardBackground = "Island.Settings.CardBackground";
     /// <summary>卡片標題文字。</summary>
     public const string SettingsTitleText = "Island.Settings.TitleText";
     /// <summary>卡片說明文字(灰色小字)。</summary>

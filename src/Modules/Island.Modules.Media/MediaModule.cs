@@ -246,10 +246,12 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                 if (version != _mediaVersion) return;   // 等待期間又換歌了,交給下一次
                 var thumb = await LoadThumbnailAsync(props?.Thumbnail);
                 if (version != _mediaVersion) return;
-                var palette = AlbumColor.Palette(thumb as BitmapSource);
+                // 取色在背景算(縮圖已經 Freeze,可以跨執行緒),不佔畫面的時間
+                var source = thumb as BitmapSource;
+                var (palette, glow) = await Task.Run(() => (AlbumColor.Palette(source), AlbumColor.GlowPalette(source)));
+                if (version != _mediaVersion) return;
                 Color? albumColor = palette.Count > 0 ? palette[0] : null;
-                var glow = AlbumColor.GlowPalette(thumb as BitmapSource);
-                Host.Log($"媒體:{props?.Title} 封面主色 {(albumColor?.ToString() ?? "無(灰階/無封面)")} 光影 {string.Join(" ", glow)}");
+                Host.Log($"媒體:封面主色 {(albumColor?.ToString() ?? "無(灰階/無封面)")} 光影 {string.Join(" ", glow)}");   // 不記歌名(隱私)
                 snapshot = ReadPlayback(session, snapshot with
                 {
                     Title = props?.Title ?? "",

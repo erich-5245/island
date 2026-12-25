@@ -100,9 +100,22 @@ internal sealed class LinksSettingsView : StackPanel
         moreCard.Child = mp;
         Children.Add(moreCard);
 
-        module.Items.CollectionChanged += (_, _) => BuildCurrent();
-        module.CircleChanged += (_, _) => BuildCurrent();
-        BuildCurrent();
+        // 模組一直活著,設定頁關掉就要退訂,不然舊的頁面會留在記憶體裡、每次變動都跟著重建
+        void OnItemsChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => BuildCurrent();
+        void OnCircleChanged(object? s, EventArgs e) => BuildCurrent();
+        Loaded += (_, _) =>
+        {
+            module.Items.CollectionChanged -= OnItemsChanged;
+            module.CircleChanged -= OnCircleChanged;
+            module.Items.CollectionChanged += OnItemsChanged;
+            module.CircleChanged += OnCircleChanged;
+            BuildCurrent();   // 不在畫面上的期間可能有變動
+        };
+        Unloaded += (_, _) =>
+        {
+            module.Items.CollectionChanged -= OnItemsChanged;
+            module.CircleChanged -= OnCircleChanged;
+        };
         BuildWindows();
     }
 

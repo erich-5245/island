@@ -145,6 +145,8 @@ internal static class AlbumColor
             if (sum[b].N == 0) continue;
             var a = sum[(b + HueBuckets - 1) % HueBuckets];
             var z = sum[(b + 1) % HueBuckets];
+            // 只從比左右都多的格子出發:夾在兩個顏色中間、只有幾個過渡像素的格子,加上兩邊會比兩邊都大,把真正的顏色吞掉
+            if (sum[b].N < a.N || sum[b].N < z.N) continue;
             int wn = a.N + sum[b].N + z.N;
             double share = wn / (double)n;
             var c = ((a.R + sum[b].R + z.R) / wn, (a.G + sum[b].G + z.G) / wn, (a.B + sum[b].B + z.B) / wn);
@@ -183,7 +185,7 @@ internal static class AlbumColor
 
         // 封面上有鮮豔的顏色,就至少留兩個位置給它(不然大片的灰會把彩色的點綴擠掉)
         var vivid = ordered.Where(c => c.Vivid && !IsDark(c.Color)).ToList();
-        int want = Math.Min(2, vivid.Count);
+        int want = Math.Min(Math.Min(2, count), vivid.Count);
         foreach (var v in vivid)
         {
             if (picked.Count(p => p.Vivid) >= want) break;
@@ -211,22 +213,29 @@ internal static class AlbumColor
             centers.Add(far);
         }
         var assign = new int[pixels.Count];
+        int k2 = centers.Count;
+        var sums = new (double R, double G, double B, int N)[k2];
         for (int iter = 0; iter < 10; iter++)
         {
+            bool changed = false;
+            Array.Clear(sums);
             for (int i = 0; i < pixels.Count; i++)
             {
+                var p = pixels[i];
                 int best = 0;
-                for (int c = 1; c < centers.Count; c++)
-                    if (Dist(pixels[i], centers[c]) < Dist(pixels[i], centers[best])) best = c;
+                double bestDist = Dist(p, centers[0]);
+                for (int c = 1; c < k2; c++)
+                {
+                    double d = Dist(p, centers[c]);
+                    if (d < bestDist) { bestDist = d; best = c; }
+                }
+                if (iter == 0 || assign[i] != best) changed = true;
                 assign[i] = best;
+                sums[best] = (sums[best].R + p.R, sums[best].G + p.G, sums[best].B + p.B, sums[best].N + 1);
             }
-            for (int c = 0; c < centers.Count; c++)
-            {
-                double r = 0, g = 0, b = 0; int m = 0;
-                for (int i = 0; i < pixels.Count; i++)
-                    if (assign[i] == c) { r += pixels[i].R; g += pixels[i].G; b += pixels[i].B; m++; }
-                if (m > 0) centers[c] = (r / m, g / m, b / m);
-            }
+            if (!changed) break;   // 分群沒變:已經收斂
+            for (int c = 0; c < k2; c++)
+                if (sums[c].N > 0) centers[c] = (sums[c].R / sums[c].N, sums[c].G / sums[c].N, sums[c].B / sums[c].N);
         }
         return Enumerable.Range(0, centers.Count).Select(c => (centers[c], assign.Count(a => a == c))).ToList();
     }

@@ -216,7 +216,7 @@ internal sealed class FlowingLight : Grid
         stop.BeginAnimation(GradientStop.ColorProperty, anim);
     }
 
-    /// <summary>第 i 團光用哪個顏色:最大的兩團(0、2)用最重要的顏色,其他依序。</summary>
+    /// <summary>第 i 團光用哪個顏色:最重要的顏色用兩團(兩色時 0、2,三色時 0、3),其他依序。</summary>
     internal static int Slot(int blob, int colors) => colors switch
     {
         1 => 0,
@@ -297,6 +297,7 @@ internal sealed class FlowingLight : Grid
             < 300 => (x, 0.0, c),
             _ => (c, 0.0, x),
         };
-        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+        static byte B(double v) => (byte)Math.Round(Math.Clamp(v, 0, 1) * 255);
+        return Color.FromRgb(B(r + m), B(g + m), B(b + m));
     }
 }
