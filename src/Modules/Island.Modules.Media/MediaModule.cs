@@ -118,7 +118,7 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         var page = new System.Windows.Controls.StackPanel();
         page.Children.Add(card);
         page.Children.Add(IslandSettingsUI.ToggleCard("流動光影",
-            "播放分頁的背景用專輯封面的顏色做成慢慢流動的光。只在展開、停在播放分頁而且正在播放時流動;Windows 關掉「動畫效果」時也會自動關掉。",
+            "播放分頁的背景用專輯封面的顏色做成流動的光。開著會比較耗電:流動時 CPU 大約多用 1%。只在展開、停在播放分頁而且正在播放時才流動,收起來就停,平常不耗資源。Windows 關掉「動畫效果」時也會自動關掉。",
             _options.FlowingLight, on =>
             {
                 _options.FlowingLight = on;
