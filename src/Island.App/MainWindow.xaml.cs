@@ -121,7 +121,7 @@ public partial class MainWindow : Window, IShellController
         EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.ClosedEvent, new RoutedEventHandler(OnAnyMenuClosed));
 
         BuildCollapsedContent();
-        Closed += (_, _) => { _leaveTimer.Stop(); _hideTimer.Stop(); _announceTimer.Stop(); _shrinkTimer.Stop(); _outsideClick.Dispose(); _menuOutsideClick.Dispose(); _topmost?.Dispose(); _displays?.Dispose(); _fullscreen?.Dispose(); };
+        Closed += (_, _) => { _leaveTimer.Stop(); _hideTimer.Stop(); _announceTimer.Stop(); _shrinkTimer.Stop(); _collapseTimer?.Stop(); _outsideClick.Dispose(); _menuOutsideClick.Dispose(); _topmost?.Dispose(); _displays?.Dispose(); _fullscreen?.Dispose(); };
     }
 
     // ── 視窗建立 ──────────────────────────────────────────
@@ -497,6 +497,7 @@ public partial class MainWindow : Window, IShellController
         _surface = target;
         _leaving = false;
         _hideTimer.Stop();
+        _collapseTimer?.Stop();
         UpdateNotch();
         var size = target == Surface.Idle ? _collapsedSize : _peekSize;
 
@@ -537,6 +538,7 @@ public partial class MainWindow : Window, IShellController
         if (_surface == Surface.Expanded) LeaveExpanded();
         _surface = Surface.Hidden;
         _hideTimer.Stop();
+        _collapseTimer?.Stop();
         CloseMenus();
         if (instant)
         {
@@ -564,6 +566,7 @@ public partial class MainWindow : Window, IShellController
         SwitchTo(module);
         _outsideTicks = 0;
         _hideTimer.Stop();
+        _collapseTimer?.Stop();
         if (pin && !_pinned)
         {
             _pinned = true;
@@ -615,16 +618,27 @@ public partial class MainWindow : Window, IShellController
     {
         if (!IsExpanded) return;
         if (_holdCount > 0 && !force) return;
-        // 怎麼展開就怎麼收:先縮回一排,縮完稍停再交給收起計時器回到沒事的狀態
-        // (滑鼠在這期間移回島上就停在一排)
+        // 怎麼展開就怎麼收:先縮回一排,縮完稍停再決定要停在一排(滑鼠在上面)還是回到沒事的狀態。
+        // 要等縮完才判斷滑鼠位置:縮之前面板還很大,滑鼠幾乎一定「在島上」。
         ShowSurface(Surface.Peek);
-        if (IsCursorOverCapsule()) return;
-        _hideTimer.Interval = CollapseDuration.TimeSpan + PeekPause;
-        _hideTimer.Start();
+        _collapseTimer ??= NewCollapseTimer();
+        _collapseTimer.Interval = CollapseDuration.TimeSpan + Ms(130);
+        _collapseTimer.Start();
     }
 
-    /// <summary>收合時停在一排的時間,讓人看得出先縮成一排。</summary>
-    private static readonly TimeSpan PeekPause = TimeSpan.FromMilliseconds(130);
+    private DispatcherTimer? _collapseTimer;
+
+    private DispatcherTimer NewCollapseTimer()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background);
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            _hideTimer.Stop();
+            OnHideTimerTick(null, EventArgs.Empty);   // 滑鼠 / 選單還在 → 停在一排;提示還沒結束 → 顯示提示;否則收起
+        };
+        return timer;
+    }
 
     /// <summary>離開 Expanded 時的共同收尾(由 ShowSurface / HideSurface 呼叫)。</summary>
     private void LeaveExpanded()
@@ -884,6 +898,7 @@ public partial class MainWindow : Window, IShellController
     private void ScheduleShrink()
     {
         _shrinkTimer.Stop();
+        _shrinkTimer.Interval = CollapseDuration.TimeSpan + Ms(110);   // 跟著動畫速度(「慢速」主題會比較久)
         _shrinkTimer.Start();
     }
 
@@ -996,7 +1011,7 @@ public partial class MainWindow : Window, IShellController
     {
         _outsideTicks = 0;
         _hideTimer.Stop();
-        _hideTimer.Interval = HideDelay;
+        _collapseTimer?.Stop();   // 收合途中移回島上:停在一排,離開後照平常收起
         if (_surface is Surface.Expanded or Surface.Peek) return;
         ShowSurface(Surface.Peek);   // 提示中移上來:提示內容保留到提示時間結束
     }
@@ -1011,9 +1026,8 @@ public partial class MainWindow : Window, IShellController
     private void OnHideTimerTick(object? sender, EventArgs e)
     {
         _hideTimer.Stop();
-        _hideTimer.Interval = HideDelay;   // 收合時可能被拉長過
         if (_surface != Surface.Peek) return;
-        if (IslandRoot.ContextMenu.IsOpen || IsCursorOverCapsule())
+        if (IslandRoot.ContextMenu.IsOpen || _openMenus.Count > 0 || IsCursorOverCapsule())
         {
             _hideTimer.Start();   // 還在島上(例如小圓上方的空隙):稍後再確認,離開後才收起
             return;

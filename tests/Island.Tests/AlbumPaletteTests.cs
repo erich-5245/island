@@ -51,4 +51,24 @@ public class AlbumPaletteTests
         Assert.NotEqual(glow, FlowingLight.Glow(brown, 1));
         Assert.NotEqual(FlowingLight.Glow(brown, 1), FlowingLight.Glow(brown, 2));
     }
+
+    [Theory]
+    [InlineData(0, 0, 230, 0)]
+    [InlineData(230, 0, 230, 1)]
+    [InlineData(115, 0, 230, 0.5)]
+    [InlineData(1, 1, 1.35, 0)]
+    [InlineData(-50, 0, 230, 0)]
+    public void Glow_phase_matches_the_sine_ease(double now, double from, double to, double expected) =>
+        Assert.Equal(expected, FlowingLight.Phase(now, from, to), 3);
+
+    [Fact]
+    public void Glow_phase_round_trips_through_the_ease()
+    {
+        // 值 = (1 - cos(πt)) / 2:從相位算回來的位置要跟原本一樣,繼續流動才不會跳
+        foreach (double t in new[] { 0.1, 0.3, 0.7, 0.9 })
+        {
+            double value = 0 + 230 * (1 - Math.Cos(Math.PI * t)) / 2;
+            Assert.Equal(t, FlowingLight.Phase(value, 0, 230), 6);
+        }
+    }
 }

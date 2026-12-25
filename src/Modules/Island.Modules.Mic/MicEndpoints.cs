@@ -26,8 +26,7 @@ internal sealed class MicEndpoints : IDisposable
     {
         try
         {
-            // 用 CLSID 建立:同一個 COM 物件可能已經被其他模組(音量提示)包成它自己的型別,直接 new 會轉型失敗
-            _enumerator = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"))!)!;
+            _enumerator = NewEnumerator();
             _deviceClient = new DeviceClient(this);
             _enumerator.RegisterEndpointNotificationCallback(_deviceClient);
             Open();
@@ -35,9 +34,33 @@ internal sealed class MicEndpoints : IDisposable
         }
         catch (Exception ex)
         {
+            Dispose();   // 已經拿到的放掉
+            _disposed = false;
             return ex.Message;
         }
     }
+
+    /// <summary>
+    /// 把 COM 指標包成「只屬於這裡」的 .NET 物件,並放掉原本的參考。
+    /// 系統會把同一個音訊物件交給 Island 裡的每個模組;用一般方式包裝時 .NET 會共用同一個包裝,
+    /// 別的模組在其他執行緒建立的包裝在這裡轉型會失敗(InvalidCastException 0x80004002,0.3.4 音量條消失就是這樣)。
+    /// </summary>
+    private static object Unique(IntPtr p)
+    {
+        try { return Marshal.GetUniqueObjectForIUnknown(p); }
+        finally { Marshal.Release(p); }
+    }
+
+    private static IMMDeviceEnumerator NewEnumerator()
+    {
+        var clsid = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        var iid = typeof(IMMDeviceEnumerator).GUID;
+        Marshal.ThrowExceptionForHR(CoCreateInstance(ref clsid, IntPtr.Zero, 1 /* CLSCTX_INPROC_SERVER */, ref iid, out var p));
+        return (IMMDeviceEnumerator)Unique(p);
+    }
+
+    [DllImport("ole32.dll")]
+    private static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, int clsCtx, ref Guid iid, out IntPtr obj);
 
     /// <summary>是否靜音;沒有錄音裝置時 null。</summary>
     public bool? Muted
@@ -75,7 +98,8 @@ internal sealed class MicEndpoints : IDisposable
             {
                 try
                 {
-                    if (_enumerator.GetDefaultAudioEndpoint(1 /* eCapture */, role, out var device) != 0) continue;
+                    if (_enumerator.GetDefaultAudioEndpoint(1 /* eCapture */, role, out var devicePtr) != 0) continue;
+                    var device = (IMMDevice)Unique(devicePtr);
                     try
                     {
                         if (device.GetId(out var idPtr) == 0)
@@ -87,7 +111,7 @@ internal sealed class MicEndpoints : IDisposable
                         if (role == 0) DeviceName = ReadName(device);
                         var iid = typeof(IAudioEndpointVolume).GUID;
                         if (device.Activate(ref iid, 0x17, IntPtr.Zero, out var obj) != 0) continue;
-                        var volume = (IAudioEndpointVolume)obj;
+                        var volume = (IAudioEndpointVolume)Unique(obj);
                         var callback = new VolumeCallback(this);
                         volume.RegisterControlChangeNotify(callback);
                         _open.Add((volume, callback));
@@ -125,7 +149,7 @@ internal sealed class MicEndpoints : IDisposable
         foreach (var (volume, callback) in _open)
         {
             try { volume.UnregisterControlChangeNotify(callback); } catch { }
-            Marshal.ReleaseComObject(volume);
+            try { Marshal.ReleaseComObject(volume); } catch { }
         }
         _open.Clear();
     }
@@ -185,7 +209,7 @@ internal sealed class MicEndpoints : IDisposable
     private interface IMMDeviceEnumerator
     {
         [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IntPtr endpoint);
         [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
         [PreserveSig] int RegisterEndpointNotificationCallback(IMMNotificationClient client);
         [PreserveSig] int UnregisterEndpointNotificationCallback(IMMNotificationClient client);
@@ -194,7 +218,7 @@ internal sealed class MicEndpoints : IDisposable
     [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDevice
     {
-        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object anInterface);
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, out IntPtr anInterface);
         [PreserveSig] int OpenPropertyStore(int access, out IPropertyStore store);
         [PreserveSig] int GetId(out IntPtr id);
         [PreserveSig] int GetState(out int state);

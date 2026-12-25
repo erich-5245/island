@@ -54,10 +54,16 @@ internal sealed class SystemVolume : IDisposable
             {
                 Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out var devicePtr));
                 var device = (IMMDevice)Unique(devicePtr);
-                var iid = typeof(IAudioEndpointVolume).GUID;
-                Marshal.ThrowExceptionForHR(device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj));
-                _endpoint = (IAudioEndpointVolume)Unique(obj);
-                Marshal.ReleaseComObject(device);
+                try
+                {
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    Marshal.ThrowExceptionForHR(device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj));
+                    _endpoint = (IAudioEndpointVolume)Unique(obj);
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(device);   // 插拔耳機時 Activate 可能失敗,也要放掉
+                }
             }
             finally
             {
@@ -101,14 +107,15 @@ internal sealed class SystemVolume : IDisposable
 
     public void Close()
     {
-        if (_endpoint is not null)
+        var endpoint = _endpoint;
+        _endpoint = null;
+        if (endpoint is not null)
         {
             if (_callback is not null)
             {
-                try { _endpoint.UnregisterControlChangeNotify(_callback); } catch { }
+                try { endpoint.UnregisterControlChangeNotify(_callback); } catch { }
             }
-            Marshal.ReleaseComObject(_endpoint);
-            _endpoint = null;
+            try { Marshal.ReleaseComObject(endpoint); } catch { }
         }
         _callback = null;
     }
@@ -140,8 +147,6 @@ internal sealed class SystemVolume : IDisposable
     private enum EDataFlow { eRender = 0 }
     private enum ERole { eMultimedia = 1 }
 
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class MMDeviceEnumeratorComObject { }
 
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator

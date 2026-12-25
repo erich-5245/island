@@ -77,4 +77,49 @@ public class SourceMatchTests
         Assert.False(SourceMatch.TitleHasSong("august - YouTube", "a"));
         Assert.False(SourceMatch.TitleHasSong("Gmail", "august"));
     }
+
+    [Fact]
+    public void Searches_tabs_of_the_same_browser_when_its_title_lacks_the_song()
+    {
+        SourceCandidate[] windows =
+        [
+            new("Gmail - Google Chrome", "chrome", null),
+            new("Island - Visual Studio Code", "Code", null),
+            new("Docs - Google Chrome", "chrome", null),
+        ];
+        Assert.Equal([0, 2], SourceMatch.TabSearchOrder(0, "august", windows));
+    }
+
+    [Fact]
+    public void No_tab_search_when_the_window_already_shows_the_song_or_is_not_a_browser()
+    {
+        SourceCandidate[] windows =
+        [
+            new("august - YouTube - Google Chrome", "chrome", null),
+            new("Spotify Premium", "Spotify", null),
+        ];
+        Assert.Empty(SourceMatch.TabSearchOrder(0, "august", windows));
+        Assert.Empty(SourceMatch.TabSearchOrder(1, "august", windows));
+        Assert.Empty(SourceMatch.TabSearchOrder(0, "a", windows));
+    }
+
+    [Fact]
+    public void Unknown_source_searches_every_browser_window()
+    {
+        SourceCandidate[] windows =
+        [
+            new("Mozilla Firefox", "firefox", null),
+            new("Island - Visual Studio Code", "Code", null),
+            new("Gmail - Google Chrome", "chrome", null),
+        ];
+        Assert.Equal([0, 2], SourceMatch.TabSearchOrder(-1, "august", windows));
+    }
+
+    [Theory]
+    [InlineData("spotify", true)]
+    [InlineData("Spotify", true)]
+    [InlineData("chrome", false)]
+    [InlineData("vlc", false)]
+    public void Only_single_instance_players_are_relaunched(string exe, bool expected) =>
+        Assert.Equal(expected, SourceMatch.RelaunchShowsWindow(exe));
 }

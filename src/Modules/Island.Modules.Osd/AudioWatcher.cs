@@ -55,6 +55,9 @@ internal sealed class AudioWatcher : IDisposable
         }
         catch
         {
+            // 註冊失敗:把已經拿到的放掉
+            if (_enumerator is not null) { try { Marshal.ReleaseComObject(_enumerator); } catch { } _enumerator = null; }
+            _deviceClient = null;
             return false;
         }
     }
@@ -69,14 +72,20 @@ internal sealed class AudioWatcher : IDisposable
             {
                 if (_enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 1 /* eMultimedia */, out var devicePtr) != 0) return;
                 var device = (IMMDevice)Unique(devicePtr);
-                var iid = typeof(IAudioEndpointVolume).GUID;
-                if (device.Activate(ref iid, 0x17, IntPtr.Zero, out var obj) == 0)
+                try
                 {
-                    _endpoint = (IAudioEndpointVolume)Unique(obj);
-                    _callback = new VolumeCallback(this);
-                    _endpoint.RegisterControlChangeNotify(_callback);
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    if (device.Activate(ref iid, 0x17, IntPtr.Zero, out var obj) == 0)
+                    {
+                        _endpoint = (IAudioEndpointVolume)Unique(obj);
+                        _callback = new VolumeCallback(this);
+                        _endpoint.RegisterControlChangeNotify(_callback);
+                    }
                 }
-                Marshal.ReleaseComObject(device);
+                finally
+                {
+                    Marshal.ReleaseComObject(device);   // 插拔耳機時可能失敗,也要放掉
+                }
             }
             catch
             {
@@ -87,10 +96,11 @@ internal sealed class AudioWatcher : IDisposable
 
     private void CloseEndpoint()
     {
-        if (_endpoint is null) return;
-        try { if (_callback is not null) _endpoint.UnregisterControlChangeNotify(_callback); } catch { }
-        Marshal.ReleaseComObject(_endpoint);
+        var endpoint = _endpoint;
+        if (endpoint is null) return;
         _endpoint = null;
+        try { if (_callback is not null) endpoint.UnregisterControlChangeNotify(_callback); } catch { }
+        try { Marshal.ReleaseComObject(endpoint); } catch { }
         _callback = null;
     }
 
@@ -139,8 +149,6 @@ internal sealed class AudioWatcher : IDisposable
         public int OnPropertyValueChanged(string? deviceId, PropertyKey key) => 0;
     }
 
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class MMDeviceEnumeratorComObject { }
 
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IMMDeviceEnumerator

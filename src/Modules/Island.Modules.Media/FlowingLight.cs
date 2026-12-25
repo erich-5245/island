@@ -10,12 +10,12 @@ namespace Island.Modules.Media;
 /// 播放分頁背後的流動光影:四團用專輯顏色畫的柔光(放射狀漸層的橢圓),慢慢漂移、放大縮小。
 /// 效能:
 /// - 不用 BlurEffect(WPF 的即時模糊很貴),柔邊靠漸層本身;邊緣用一張橢圓遮罩淡出,不會有切邊或露出圓角外。
-/// - 動畫限制每秒 30 格,半圈 4.5~8 秒;只有「展開 + 停在播放分頁 + 正在播放」時跑(由媒體模組控制),
+/// - 動畫限制每秒 20 格(漂移很慢,20 格看不出差別),半圈 4.5~8 秒;只有「展開 + 停在播放分頁 + 正在播放」時跑(由媒體模組控制),
 ///   其他時候暫停在原地或整層隱藏,不佔 CPU。
 /// </summary>
 internal sealed class FlowingLight : Grid
 {
-    private const int FrameRate = 30;
+    private const int FrameRate = 20;
     private static readonly Duration ColorFade = new(TimeSpan.FromMilliseconds(700));
 
     /// <summary>每團光:左上角位置、大小,漂移距離與週期(秒)。數值依播放分頁約 380×135 的範圍調整。</summary>
@@ -30,8 +30,8 @@ internal sealed class FlowingLight : Grid
     private readonly GradientStop[] _inner = new GradientStop[Specs.Length];
     private readonly GradientStop[] _middle = new GradientStop[Specs.Length];
     private readonly GradientStop[] _outer = new GradientStop[Specs.Length];
-    /// <summary>要動的屬性:對象、屬性、往哪個值、半圈秒數。</summary>
-    private readonly List<(DependencyObject Target, DependencyProperty Property, double To, double Seconds)> _moves = [];
+    /// <summary>要動的屬性:對象、屬性、起點、往哪個值、半圈秒數。</summary>
+    private readonly List<(DependencyObject Target, DependencyProperty Property, double From, double To, double Seconds)> _moves = [];
     private bool _running;
     private IReadOnlyList<Color>? _palette;
 
@@ -70,10 +70,10 @@ internal sealed class FlowingLight : Grid
             Canvas.SetTop(ellipse, s.Y);
             canvas.Children.Add(ellipse);
 
-            _moves.Add((move, TranslateTransform.XProperty, s.Dx, s.Tx));
-            _moves.Add((move, TranslateTransform.YProperty, s.Dy, s.Ty));
-            _moves.Add((scale, ScaleTransform.ScaleXProperty, 1.35, s.Ts));
-            _moves.Add((scale, ScaleTransform.ScaleYProperty, 0.8, s.Ts * 1.3));
+            _moves.Add((move, TranslateTransform.XProperty, 0, s.Dx, s.Tx));
+            _moves.Add((move, TranslateTransform.YProperty, 0, s.Dy, s.Ty));
+            _moves.Add((scale, ScaleTransform.ScaleXProperty, 1, 1.35, s.Ts));
+            _moves.Add((scale, ScaleTransform.ScaleYProperty, 1, 0.8, s.Ts * 1.3));
         }
     }
 
@@ -95,8 +95,8 @@ internal sealed class FlowingLight : Grid
         return mask;
     }
 
-    /// <summary>換顏色(漸變)。空清單 = 黑白封面:淡淡的灰白光。</summary>
-    public void SetPalette(IReadOnlyList<Color> palette)
+    /// <summary>換顏色(animate = 漸變;看不到的時候直接換,不跑動畫)。空清單 = 黑白封面:淡淡的灰白光。</summary>
+    public void SetPalette(IReadOnlyList<Color> palette, bool animate = true)
     {
         if (_palette is not null && _palette.SequenceEqual(palette)) return;
         _palette = palette;
@@ -105,14 +105,15 @@ internal sealed class FlowingLight : Grid
         {
             var c = palette.Count == 0 ? Gray(i) : Glow(palette[i % palette.Count], i >= palette.Count ? i : 0);
             byte inner = palette.Count == 0 ? GrayAlpha(i) : (byte)0xA0;
-            Fade(_inner[i], Color.FromArgb(inner, c.R, c.G, c.B), version);
-            Fade(_middle[i], Color.FromArgb((byte)(inner * 0.5), c.R, c.G, c.B), version);
-            Fade(_outer[i], Color.FromArgb(0, c.R, c.G, c.B), version);
+            Fade(_inner[i], Color.FromArgb(inner, c.R, c.G, c.B), version, animate);
+            Fade(_middle[i], Color.FromArgb((byte)(inner * 0.5), c.R, c.G, c.B), version, animate);
+            Fade(_outer[i], Color.FromArgb(0, c.R, c.G, c.B), version, animate);
         }
     }
 
     /// <summary>
-    /// 開始 / 繼續流動:從目前的位置往目標值來回(沒有 From,所以接續暫停時的位置,不會跳)。
+    /// 開始 / 繼續流動:永遠在完整的起點↔終點之間來回,從暫停時的位置接著走(不會跳)。
+    /// 只設 To 的話,WPF 會拿目前的值當起點,每暫停一次來回的範圍就縮一些,幾次之後光就不動了。
     /// </summary>
     public void Run()
     {
@@ -120,9 +121,19 @@ internal sealed class FlowingLight : Grid
         if (_running) return;
         _running = true;
         // 直接對每個變形物件啟動動畫(Storyboard 以 SetTarget 指向變形物件時不會動,也不報錯)
-        foreach (var (target, property, to, seconds) in _moves)
+        foreach (var (target, property, from, to, seconds) in _moves)
         {
-            var anim = new DoubleAnimation { To = to, Duration = new Duration(TimeSpan.FromSeconds(seconds)), AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+            double now = (double)target.GetValue(property);
+            var anim = new DoubleAnimation
+            {
+                From = from,
+                To = to,
+                Duration = new Duration(TimeSpan.FromSeconds(seconds)),
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                BeginTime = TimeSpan.FromSeconds(-Phase(now, from, to) * seconds),   // 從目前的位置開始
+            };
             Timeline.SetDesiredFrameRate(anim, FrameRate);
             ((Animatable)target).BeginAnimation(property, anim);
         }
@@ -132,9 +143,9 @@ internal sealed class FlowingLight : Grid
     /// 停在目前的樣子(暫停播放時光影變淡、不動)。
     /// 把動畫整個拿掉、把當下的值留下來:WPF 的動畫就算暫停,時鐘還是會一直跑(實測約 0.17% CPU),拿掉才是真的 0。
     /// </summary>
-    public void Pause()
+    public void Pause(bool animate = true)
     {
-        FadeOpacity(0.45);
+        FadeOpacity(0.45, animate);
         if (!_running) return;
         _running = false;
         var now = _moves.Select(m => (double)m.Target.GetValue(m.Property)).ToArray();
@@ -149,10 +160,16 @@ internal sealed class FlowingLight : Grid
 
     private double _targetOpacity;
 
-    private void FadeOpacity(double to)
+    private void FadeOpacity(double to, bool animate = true)
     {
         if (Math.Abs(_targetOpacity - to) < 0.01) return;   // 同一個目標不要重跑(媒體狀態常常更新)
         _targetOpacity = to;
+        if (!animate)
+        {
+            BeginAnimation(OpacityProperty, null);
+            Opacity = to;
+            return;
+        }
         var anim = new DoubleAnimation(to, ColorFade);
         Timeline.SetDesiredFrameRate(anim, FrameRate);
         // 跑完就把動畫拿掉、直接留下數值:停在終點(HoldEnd)的動畫時鐘還會繼續跑,暫停時就不是 0 CPU
@@ -167,8 +184,24 @@ internal sealed class FlowingLight : Grid
 
     private int _paletteVersion;
 
-    private void Fade(GradientStop stop, Color to, int version)
+    /// <summary>
+    /// 目前的值落在起點→終點的哪個時間點(0~1),反推 SineEase(EaseInOut):值 = (1 - cos(πt)) / 2。
+    /// </summary>
+    internal static double Phase(double now, double from, double to)
     {
+        if (Math.Abs(to - from) < 1e-9) return 0;
+        double f = Math.Clamp((now - from) / (to - from), 0, 1);
+        return Math.Acos(1 - 2 * f) / Math.PI;
+    }
+
+    private void Fade(GradientStop stop, Color to, int version, bool animate)
+    {
+        if (!animate)
+        {
+            stop.BeginAnimation(GradientStop.ColorProperty, null);
+            stop.Color = to;
+            return;
+        }
         var anim = new ColorAnimation(to, ColorFade);
         Timeline.SetDesiredFrameRate(anim, FrameRate);
         anim.Completed += (_, _) =>

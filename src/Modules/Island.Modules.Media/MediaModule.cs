@@ -393,7 +393,8 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
     public void SwitchToSource()
     {
         var s = Current;
-        if (!s.HasSession) return;
+        if (!s.HasSession || _switching) return;   // 連點兩下不要同時找兩次
+        _switching = true;
         Host.Collapse();
         // 等島收起來、滑鼠離開後再切,避免切過去的視窗又被島的點擊處理搶回焦點
         Host.Dispatcher.BeginInvoke(async () =>
@@ -403,8 +404,11 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                 if (!await SourceWindow.ActivateAsync(s.AppId, s.Title, Host.Log)) Host.Log($"媒體:切不到 {s.AppName}");
             }
             catch (Exception ex) { Host.Log($"媒體:切換失敗 {ex.GetType().Name}"); }
+            finally { _switching = false; }
         }, DispatcherPriority.Background);
     }
+
+    private bool _switching;
 
     public void TogglePlayPause() => Run(s => s.TryTogglePlayPauseAsync().AsTask());
     public void Next() => Run(s => s.TrySkipNextAsync().AsTask());
@@ -470,7 +474,7 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
     {
         if (_view is null) return;
         bool on = _options.FlowingLight && SystemParameters.ClientAreaAnimation;
-        _view.SetGlow(on, _expanded && Current.IsPlaying, Current);
+        _view.SetGlow(on, _expanded, Current.IsPlaying, Current);
     }
 
     private void UpdateProgressTimer()

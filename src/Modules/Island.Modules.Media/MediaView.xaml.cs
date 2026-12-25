@@ -74,8 +74,11 @@ public partial class MediaView : UserControl
 
     // ── 流動光影 ─────────────────────────────────────────
 
-    /// <summary>on = 設定開著且 Windows 動畫效果開著;flowing = 看得到而且正在播放。</summary>
-    public void SetGlow(bool on, bool flowing, MediaSnapshot s)
+    /// <summary>
+    /// on = 設定開著且 Windows 動畫效果開著;expanded = 島展開而且停在播放分頁;playing = 正在播放。
+    /// 收起來時只把顏色和亮度直接換好(不跑任何動畫),展開時才漸變、流動。
+    /// </summary>
+    public void SetGlow(bool on, bool expanded, bool playing, MediaSnapshot s)
     {
         bool show = on && s.HasSession && Body.Visibility == Visibility.Visible;
         if (!show)
@@ -85,8 +88,9 @@ public partial class MediaView : UserControl
             return;
         }
         Glow.Visibility = Visibility.Visible;
-        Glow.SetPalette(s.AlbumPalette);
-        if (flowing) Glow.Run(); else Glow.Pause();
+        Glow.SetPalette(s.AlbumPalette, animate: expanded);
+        if (expanded && playing) Glow.Run();
+        else Glow.Pause(animate: expanded || Glow.IsRunning);   // 剛收起來時正在流動:照常淡下來(只跑一次)
     }
 
     // ── 音量 ─────────────────────────────────────────────
