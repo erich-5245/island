@@ -3,6 +3,8 @@ using System.Windows.Media.Imaging;
 
 namespace Island.Modules.Media;
 
+using RGB = (double R, double G, double B);
+
 /// <summary>
 /// 從專輯封面取出「代表色」:把畫面縮到 24×24,依色相分 24 格,
 /// 每個像素以「飽和度 × 不太暗也不太亮」加權投票,取得分最高那格的平均色。
@@ -80,12 +82,16 @@ internal static class AlbumColor
 
     // ── 流動光影用的封面配色 ─────────────────────────────
 
-    private const int Clusters = 6;
+    private const int MutedClusters = 4;
+    private const int GlowSample = 48;   // 比代表色細:縮太小時花俏的封面會先被混成灰色
+    private const int HueBuckets = 24;   // 每格 15°
 
     /// <summary>
-    /// 封面的主要顏色(最多 count 個,佔畫面多、看得出來的排前面),給流動光影用。
-    /// 跟代表色不同:不只挑鮮豔的色相,而是把整張封面分成幾群顏色(k-means),
-    /// 所以粉彩、復古褐色、帶藍的灰、黑白封面都會留下自己的樣子。沒有封面回傳空清單。
+    /// 封面的主要顏色(最多 count 個,重要的排前面),給流動光影用。沒有封面回傳空清單。
+    /// 跟代表色不同,不只挑鮮豔的色相:
+    /// - 鮮豔的像素依色相分組再平均(不同色相不會被平均成灰色,彩虹封面還是彩虹),小面積但很鮮豔的點綴也留下來;
+    /// - 不鮮豔的像素(粉彩、褐色、帶藍的灰、黑白)用 k-means 分成幾群,保留封面原本的樣子;
+    /// - 接近全黑的不用:光在黑底上看不到,只會浪費一團光。
     /// </summary>
     public static IReadOnlyList<Color> GlowPalette(BitmapSource? image, int count = 4)
     {
@@ -93,7 +99,7 @@ internal static class AlbumColor
         try
         {
             var scaled = new TransformedBitmap(image,
-                new ScaleTransform((double)Sample / image.PixelWidth, (double)Sample / image.PixelHeight));
+                new ScaleTransform((double)GlowSample / image.PixelWidth, (double)GlowSample / image.PixelHeight));
             var bgra = new FormatConvertedBitmap(scaled, PixelFormats.Bgra32, null, 0);
             int w = bgra.PixelWidth, h = bgra.PixelHeight;
             var bytes = new byte[w * h * 4];
@@ -112,19 +118,97 @@ internal static class AlbumColor
     /// <summary>純計算(方便測試):像素(0~1 的 RGB)→ 主要顏色。</summary>
     internal static IReadOnlyList<Color> GlowPalette(IReadOnlyList<(double R, double G, double B)> pixels, int count = 4)
     {
-        if (pixels.Count == 0) return [];
+        int n = pixels.Count;
+        if (n == 0) return [];
+        var candidates = new List<(RGB Color, double Score, bool Vivid, double Hue)>();
+        // 很暗的顏色(例如深色背景)調亮後會變成髒髒的灰,只有封面沒有別的顏色時才用
 
-        // 起點:最遠點法(固定從平均色最遠的像素開始),每次結果都一樣
-        var centers = new List<(double R, double G, double B)>();
-        var mean = (pixels.Average(p => p.R), pixels.Average(p => p.G), pixels.Average(p => p.B));
-        centers.Add(pixels.MaxBy(p => Dist(p, mean)));
-        while (centers.Count < Clusters)
+        // 1. 鮮豔的:依色相分組
+        var sum = new (double R, double G, double B, int N)[HueBuckets];
+        var muted = new List<RGB>();
+        foreach (var p in pixels)
         {
-            var far = pixels.MaxBy(p => centers.Min(c => Dist(p, c)));
-            if (centers.Min(c => Dist(far, c)) < 0.0004) break;   // 剩下的都跟已有的一樣(單色封面)
-            centers.Add(far);
+            var (hue, sat, light) = Hsl(p);
+            if (light < 0.12) continue;                                   // 接近全黑
+            if (sat >= 0.35 && light >= 0.18 && light <= 0.88)
+            {
+                int b = (int)(hue / 360 * HueBuckets) % HueBuckets;
+                sum[b] = (sum[b].R + p.R, sum[b].G + p.G, sum[b].B + p.B, sum[b].N + 1);
+            }
+            else muted.Add(p);
+        }
+        // 每格連同左右各一格一起算(45°):同一種紅散在相鄰幾格時,合起來才看得出它其實很多
+        int vividCount = 0;
+        for (int b = 0; b < HueBuckets; b++) vividCount += sum[b].N;
+        for (int b = 0; b < HueBuckets; b++)
+        {
+            if (sum[b].N == 0) continue;
+            var a = sum[(b + HueBuckets - 1) % HueBuckets];
+            var z = sum[(b + 1) % HueBuckets];
+            int wn = a.N + sum[b].N + z.N;
+            double share = wn / (double)n;
+            var c = ((a.R + sum[b].R + z.R) / wn, (a.G + sum[b].G + z.G) / wn, (a.B + sum[b].B + z.B) / wn);
+            var (hue, sat, light) = Hsl(c);
+            // 面積夠大,或面積小但很鮮豔(例如彩色的小方塊、字)
+            if (share < 0.03 && !(share >= 0.01 && sat >= 0.5)) continue;
+            candidates.Add((c, share * (1.2 + sat), true, hue));
         }
 
+        // 2. 不鮮豔的:k-means。封面本身很繽紛(鮮豔的佔兩成以上)時,灰色的部分降低份量,光以封面的顏色為主
+        double mutedWeight = vividCount / (double)n >= 0.2 ? 0.5 : 1;
+        foreach (var (c, count2) in KMeans(muted, MutedClusters))
+        {
+            double share = count2 / (double)n;
+            if (share < 0.03) continue;
+            var (hue, _, light) = Hsl(c);
+            candidates.Add((c, share * (0.5 + Math.Min(light, 0.7)) * mutedWeight, false, hue));
+        }
+
+        // 3. 依分數挑,太像的不要重複
+        var picked = new List<(RGB Color, bool Vivid, double Hue)>();
+        // 「髒暗色」= 暗又不鮮豔(例如黑褐色背景);深藍、深紅這種暗但有顏色的照用(調亮後很好看)
+        bool IsDark(RGB c) { var (_, sat, light) = Hsl(c); return light < 0.25 && sat < 0.3; }
+        var ordered = candidates.Where(c => !IsDark(c.Color)).OrderByDescending(c => c.Score)
+            .Concat(candidates.Where(c => IsDark(c.Color)).OrderByDescending(c => c.Score))
+            .ToList();
+        foreach (var c in ordered)
+        {
+            if (picked.Count >= count) break;
+            if (IsDark(c.Color) && picked.Count > 0) break;   // 已經有亮一點的顏色就不用暗的(不夠的由同色深淺補)
+            if (picked.Any(p => Dist(p.Color, c.Color) < 0.012)) continue;
+            if (c.Vivid && picked.Any(p => p.Vivid && HueGap(p.Hue, c.Hue) < 30)) continue;   // 相鄰色相合成一個
+            picked.Add((c.Color, c.Vivid, c.Hue));
+        }
+
+        // 封面上有鮮豔的顏色,就至少留兩個位置給它(不然大片的灰會把彩色的點綴擠掉)
+        var vivid = ordered.Where(c => c.Vivid && !IsDark(c.Color)).ToList();
+        int want = Math.Min(2, vivid.Count);
+        foreach (var v in vivid)
+        {
+            if (picked.Count(p => p.Vivid) >= want) break;
+            if (picked.Any(p => Dist(p.Color, v.Color) < 0.012 || (p.Vivid && HueGap(p.Hue, v.Hue) < 30))) continue;
+            int last = picked.FindLastIndex(p => !p.Vivid);
+            if (picked.Count >= count && last >= 0) picked.RemoveAt(last);   // 換掉最不重要的不鮮豔顏色
+            if (picked.Count < count) picked.Add((v.Color, v.Vivid, v.Hue));
+        }
+        return picked.Select(p => Color.FromRgb(ToByte(p.Color.R), ToByte(p.Color.G), ToByte(p.Color.B))).ToList();
+    }
+
+    private static double HueGap(double a, double b) => Math.Min(Math.Abs(a - b), 360 - Math.Abs(a - b));
+
+    /// <summary>簡單的 k-means(最遠點起始,結果固定)。回傳每群的平均色和像素數。</summary>
+    private static List<(RGB Color, int Count)> KMeans(List<RGB> pixels, int k)
+    {
+        if (pixels.Count == 0) return [];
+        var centers = new List<RGB>();
+        var mean = (pixels.Average(p => p.R), pixels.Average(p => p.G), pixels.Average(p => p.B));
+        centers.Add(pixels.MaxBy(p => Dist(p, mean)));
+        while (centers.Count < k)
+        {
+            var far = pixels.MaxBy(p => centers.Min(c => Dist(p, c)));
+            if (centers.Min(c => Dist(far, c)) < 0.0004) break;   // 剩下的都跟已有的一樣
+            centers.Add(far);
+        }
         var assign = new int[pixels.Count];
         for (int iter = 0; iter < 10; iter++)
         {
@@ -137,34 +221,13 @@ internal static class AlbumColor
             }
             for (int c = 0; c < centers.Count; c++)
             {
-                double r = 0, g = 0, b = 0; int n = 0;
+                double r = 0, g = 0, b = 0; int m = 0;
                 for (int i = 0; i < pixels.Count; i++)
-                    if (assign[i] == c) { r += pixels[i].R; g += pixels[i].G; b += pixels[i].B; n++; }
-                if (n > 0) centers[c] = (r / n, g / n, b / n);
+                    if (assign[i] == c) { r += pixels[i].R; g += pixels[i].G; b += pixels[i].B; m++; }
+                if (m > 0) centers[c] = (r / m, g / m, b / m);
             }
         }
-
-        // 每群的分數:佔多少畫面 × 放在黑底上看不看得到(有顏色、不是全黑)
-        var groups = Enumerable.Range(0, centers.Count).Select(c =>
-        {
-            double share = assign.Count(a => a == c) / (double)pixels.Count;
-            var (hh, s, l) = Hsl(centers[c]);
-            double visible = 0.35 + s * 0.9 + Math.Min(l, 0.6);
-            if (l < 0.1) visible *= 0.25;                    // 幾乎全黑:光在黑底上看不到
-            return (Color: centers[c], Share: share, Score: share * visible);
-        })
-        .Where(g => g.Share >= 0.03)                          // 太小塊的(一點點字)不算
-        .OrderByDescending(g => g.Score)
-        .ToList();
-
-        var picked = new List<(double R, double G, double B)>();
-        foreach (var g in groups)
-        {
-            if (picked.Count >= count) break;
-            if (picked.Any(p => Dist(p, g.Color) < 0.012)) continue;   // 跟已選的幾乎一樣
-            picked.Add(g.Color);
-        }
-        return picked.Select(p => Color.FromRgb(ToByte(p.R), ToByte(p.G), ToByte(p.B))).ToList();
+        return Enumerable.Range(0, centers.Count).Select(c => (centers[c], assign.Count(a => a == c))).ToList();
     }
 
     private static double Dist((double R, double G, double B) a, (double R, double G, double B) b)

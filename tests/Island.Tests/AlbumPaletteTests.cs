@@ -96,9 +96,41 @@ public class AlbumPaletteTests
     public void Glow_palette_ignores_tiny_specks_and_handles_single_color()
     {
         var red = Color.FromRgb(0xC0, 0x20, 0x30);
-        var palette = AlbumColor.GlowPalette(Pixels((red, 570), (Colors.Lime, 6)));   // 一點點綠色的字
+        var palette = AlbumColor.GlowPalette(Pixels((red, 570), (Colors.Lime, 4)));   // 不到 1% 的綠色小點
         Assert.Single(palette);
         Assert.Empty(AlbumColor.GlowPalette(Array.Empty<(double, double, double)>()));
+    }
+
+    [Fact]
+    public void Glow_palette_keeps_bright_accents_on_gray_covers()
+    {
+        // 大片灰白(像黑白照片)上有一小塊鮮紅的字:紅色要留下來,不能被灰色擠掉
+        var palette = AlbumColor.GlowPalette(Pixels(
+            (Color.FromRgb(0x50, 0x50, 0x50), 250), (Color.FromRgb(0xA0, 0xA0, 0xA0), 200),
+            (Color.FromRgb(0xE0, 0xE0, 0xE0), 120), (Color.FromRgb(0xC8, 0x30, 0x30), 12)));
+        Assert.Contains(palette, c => c.R > 0xA0 && c.G < 0x60 && c.B < 0x60);
+    }
+
+    [Fact]
+    public void Glow_palette_keeps_several_hues_on_colorful_covers()
+    {
+        // 黑底上的彩虹方塊:各種顏色分開取,不會被平均成灰色,也不會取到黑色
+        var palette = AlbumColor.GlowPalette(Pixels(
+            (Color.FromRgb(0x08, 0x08, 0x08), 400),
+            (Color.FromRgb(0xE0, 0x30, 0x30), 40), (Color.FromRgb(0x30, 0xB0, 0x40), 40),
+            (Color.FromRgb(0x30, 0x60, 0xE0), 40), (Color.FromRgb(0xF0, 0xC0, 0x20), 40)));
+        Assert.Equal(4, palette.Count);
+        Assert.All(palette, c => Assert.True(Math.Max(c.R, Math.Max(c.G, c.B)) > 0x90));
+    }
+
+    [Fact]
+    public void Glow_palette_skips_muddy_dark_colors_when_others_exist()
+    {
+        var palette = AlbumColor.GlowPalette(Pixels(
+            (Color.FromRgb(0x30, 0x2A, 0x26), 400), (Color.FromRgb(0xD0, 0x90, 0x30), 100)));
+        Assert.Single(palette);
+        // 只有深色時還是要給(調亮後用)
+        Assert.NotEmpty(AlbumColor.GlowPalette(Pixels((Color.FromRgb(0x30, 0x2A, 0x26), 400))));
     }
 
     [Theory]
