@@ -43,14 +43,71 @@ public class AlbumPaletteTests
     }
 
     [Fact]
-    public void Glow_colors_are_bright_enough_and_shifted_when_missing()
+    public void Glow_colors_keep_the_cover_look_but_show_on_black()
     {
-        var brown = Color.FromRgb(0x63, 0x3A, 0x1D);   // 太暗的咖啡色
+        var brown = Color.FromRgb(0x63, 0x3A, 0x1D);   // 太暗的咖啡色:要亮到看得到,但還是暖色
         var glow = FlowingLight.Glow(brown, 0);
-        Assert.True(Math.Max(glow.R, Math.Max(glow.G, glow.B)) > 0xB0);
-        Assert.NotEqual(glow, FlowingLight.Glow(brown, 1));
+        Assert.True(Math.Max(glow.R, Math.Max(glow.G, glow.B)) > 0x90);
+        Assert.True(glow.R > glow.B);
+        Assert.NotEqual(glow, FlowingLight.Glow(brown, 1));   // 同色重複使用時深淺錯開
         Assert.NotEqual(FlowingLight.Glow(brown, 1), FlowingLight.Glow(brown, 2));
+
+        var gray = FlowingLight.Glow(Color.FromRgb(0x50, 0x50, 0x50), 0);   // 灰色不會被加上顏色
+        Assert.True(Math.Abs(gray.R - gray.B) < 6 && Math.Abs(gray.R - gray.G) < 6);
+
+        var pastel = FlowingLight.Glow(Color.FromRgb(0xF0, 0xC8, 0xD2), 0);  // 粉彩不會被調成鮮豔的紅
+        Assert.True(Math.Min(pastel.R, Math.Min(pastel.G, pastel.B)) > 0x70);
     }
+
+    [Fact]
+    public void Gray_glow_is_fainter_than_colored_glow() =>
+        Assert.True(FlowingLight.GlowAlpha(Color.FromRgb(0xC0, 0xC0, 0xC0)) < FlowingLight.GlowAlpha(Color.FromRgb(0xE0, 0x40, 0x60)));
+
+    private static (double, double, double)[] Pixels(params (Color Color, int Count)[] parts) =>
+        parts.SelectMany(p => Enumerable.Repeat((p.Color.R / 255.0, p.Color.G / 255.0, p.Color.B / 255.0), p.Count)).ToArray();
+
+    [Fact]
+    public void Glow_palette_finds_the_main_colors_biggest_first()
+    {
+        var navy = Color.FromRgb(0x1C, 0x2A, 0x55);
+        var gold = Color.FromRgb(0xD8, 0xB0, 0x48);
+        var cream = Color.FromRgb(0xF2, 0xE8, 0xD8);
+        var palette = AlbumColor.GlowPalette(Pixels((navy, 300), (gold, 180), (cream, 96)));
+        Assert.Equal(3, palette.Count);
+        Assert.Contains(palette, c => c.B > c.R && c.B > 0x40);              // 深藍
+        Assert.Contains(palette, c => c.R > 0xC0 && c.B < 0x70);             // 金色
+        Assert.Contains(palette, c => c.R > 0xE0 && c.B > 0xC0);             // 米白
+    }
+
+    [Fact]
+    public void Glow_palette_keeps_grayscale_and_tinted_covers()
+    {
+        // 黑白封面:幾種灰,不再是固定的一組
+        var bw = AlbumColor.GlowPalette(Pixels((Colors.Black, 300), (Color.FromRgb(0x80, 0x80, 0x80), 150), (Colors.White, 126)));
+        Assert.NotEmpty(bw);
+        Assert.All(bw, c => Assert.True(Math.Abs(c.R - c.B) < 4));
+
+        // 帶藍的灰(冷色調照片):留下藍灰,不會被當成黑白
+        var steel = AlbumColor.GlowPalette(Pixels((Color.FromRgb(0x5A, 0x6A, 0x80), 400), (Color.FromRgb(0x20, 0x24, 0x2C), 176)));
+        Assert.True(steel[0].B > steel[0].R + 0x10);
+    }
+
+    [Fact]
+    public void Glow_palette_ignores_tiny_specks_and_handles_single_color()
+    {
+        var red = Color.FromRgb(0xC0, 0x20, 0x30);
+        var palette = AlbumColor.GlowPalette(Pixels((red, 570), (Colors.Lime, 6)));   // 一點點綠色的字
+        Assert.Single(palette);
+        Assert.Empty(AlbumColor.GlowPalette(Array.Empty<(double, double, double)>()));
+    }
+
+    [Theory]
+    [InlineData(1, new[] { 0, 0, 0, 0 })]
+    [InlineData(2, new[] { 0, 1, 0, 1 })]
+    [InlineData(3, new[] { 0, 1, 2, 0 })]
+    [InlineData(4, new[] { 0, 1, 2, 3 })]
+    public void Biggest_blobs_get_the_main_color(int colors, int[] expected) =>
+        Assert.Equal(expected, Enumerable.Range(0, 4).Select(b => FlowingLight.Slot(b, colors)));
 
     [Theory]
     [InlineData(0, 0, 230, 0)]

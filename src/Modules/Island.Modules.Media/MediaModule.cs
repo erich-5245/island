@@ -248,14 +248,15 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                 if (version != _mediaVersion) return;
                 var palette = AlbumColor.Palette(thumb as BitmapSource);
                 Color? albumColor = palette.Count > 0 ? palette[0] : null;
-                Host.Log($"媒體:{props?.Title} 封面主色 {(albumColor?.ToString() ?? "無(灰階/無封面)")}");
+                var glow = AlbumColor.GlowPalette(thumb as BitmapSource);
+                Host.Log($"媒體:{props?.Title} 封面主色 {(albumColor?.ToString() ?? "無(灰階/無封面)")} 光影 {string.Join(" ", glow)}");
                 snapshot = ReadPlayback(session, snapshot with
                 {
                     Title = props?.Title ?? "",
                     Artist = string.IsNullOrEmpty(props?.Artist) ? props?.AlbumArtist ?? "" : props!.Artist,
                     Thumbnail = thumb,
                     AlbumColor = albumColor,
-                    AlbumPalette = palette,
+                    AlbumPalette = glow,
                 });
             }
 
@@ -526,7 +527,7 @@ public sealed record MediaSnapshot
     public ImageSource? Thumbnail { get; init; }
     /// <summary>封面代表色;黑白封面為 null。</summary>
     public Color? AlbumColor { get; init; }
-    /// <summary>封面的幾個主要顏色(第一個 = <see cref="AlbumColor"/>);黑白封面是空的。</summary>
+    /// <summary>封面的主要顏色(最多 4 個,給流動光影);黑白封面是幾種灰,沒有封面是空的。</summary>
     public IReadOnlyList<Color> AlbumPalette { get; init; } = [];
     public bool IsPlaying { get; init; }
     public bool CanPrevious { get; init; }

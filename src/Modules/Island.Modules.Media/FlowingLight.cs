@@ -95,7 +95,10 @@ internal sealed class FlowingLight : Grid
         return mask;
     }
 
-    /// <summary>換顏色(animate = 漸變;看不到的時候直接換,不跑動畫)。空清單 = 黑白封面:淡淡的灰白光。</summary>
+    /// <summary>
+    /// 換顏色(animate = 漸變;看不到的時候直接換,不跑動畫)。palette = 封面的主要顏色(最多 4 個,重要的在前),
+    /// 第 1 個給最大的兩團光;顏色不夠時同一個顏色深淺錯開再用一次。空清單(沒有封面)= 淡淡的灰白光。
+    /// </summary>
     public void SetPalette(IReadOnlyList<Color> palette, bool animate = true)
     {
         if (_palette is not null && _palette.SequenceEqual(palette)) return;
@@ -103,8 +106,8 @@ internal sealed class FlowingLight : Grid
         int version = ++_paletteVersion;
         for (int i = 0; i < Specs.Length; i++)
         {
-            var c = palette.Count == 0 ? Gray(i) : Glow(palette[i % palette.Count], i >= palette.Count ? i : 0);
-            byte inner = palette.Count == 0 ? GrayAlpha(i) : (byte)0xA0;
+            var c = palette.Count == 0 ? Gray(i) : Glow(palette[Slot(i, palette.Count)], i / palette.Count);
+            byte inner = palette.Count == 0 ? GrayAlpha(i) : GlowAlpha(c);
             Fade(_inner[i], Color.FromArgb(inner, c.R, c.G, c.B), version, animate);
             Fade(_middle[i], Color.FromArgb((byte)(inner * 0.5), c.R, c.G, c.B), version, animate);
             Fade(_outer[i], Color.FromArgb(0, c.R, c.G, c.B), version, animate);
@@ -213,15 +216,37 @@ internal sealed class FlowingLight : Grid
         stop.BeginAnimation(GradientStop.ColorProperty, anim);
     }
 
-    /// <summary>把封面顏色調成適合當光的樣子:夠鮮豔、亮度適中(太暗的咖啡色在黑底上會看不到)。顏色不夠時用色相偏移補。</summary>
-    internal static Color Glow(Color c, int shift)
+    /// <summary>第 i 團光用哪個顏色:最大的兩團(0、2)用最重要的顏色,其他依序。</summary>
+    internal static int Slot(int blob, int colors) => colors switch
+    {
+        1 => 0,
+        2 => blob is 0 or 2 ? 0 : 1,
+        3 => blob switch { 0 => 0, 1 => 1, 2 => 2, _ => 0 },
+        _ => blob switch { 0 => 0, 1 => 1, 2 => 2, _ => 3 } % colors,
+    };
+
+    /// <summary>
+    /// 把封面顏色調成適合當光的樣子:色相、鮮豔程度照封面(粉彩還是粉彩、灰還是灰),
+    /// 只把亮度拉到黑底上看得到的範圍,稍微提一點飽和度補回發光時變淡的感覺。
+    /// variant = 同一個顏色第幾次使用(顏色不夠時),深淺錯開、色相微調,才看得出是好幾團在流動。
+    /// </summary>
+    internal static Color Glow(Color c, int variant)
     {
         var (h, s, l) = ToHsl(c);
-        // 補的顏色色相拉開、深淺錯開,三團光才分得出來、看得出在流動
-        h = (h + shift switch { 1 => 42, 2 => -48, 3 => 16, _ => 0 } + 360) % 360;
-        s = Math.Max(s, 0.6);
-        l = shift switch { 1 => 0.55, 2 => 0.4, 3 => 0.6, _ => Math.Clamp(l, 0.45, 0.55) };
-        return FromHsl(h, s, l);
+        if (s >= 0.08) s = Math.Min(1, s * 1.15 + 0.05);      // 灰色維持灰色
+        l = Math.Clamp(l, 0.38, 0.72);
+        l += variant switch { 1 => 0.12, 2 => -0.1, 3 => 0.06, _ => 0 };
+        if (s >= 0.15) h = (h + variant switch { 1 => 10, 2 => -10, 3 => 5, _ => 0 } + 360) % 360;
+        return FromHsl(h, s, Math.Clamp(l, 0.3, 0.82));
+    }
+
+    /// <summary>光的濃度:有顏色的濃一點;灰白色太濃會像一片白霧,淡一點。</summary>
+    internal static byte GlowAlpha(Color glow)
+    {
+        var (_, s, l) = ToHsl(glow);
+        double a = 0x50 + Math.Min(1, s / 0.25) * 0x50;
+        if (l > 0.7) a *= 0.8;
+        return (byte)Math.Round(a);
     }
 
     /// <summary>黑白封面:銀白、冷灰、暖灰交錯,亮度也不同,才看得出好幾團在流動。</summary>
