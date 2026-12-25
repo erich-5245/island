@@ -281,20 +281,38 @@ public partial class SettingsWindow : Window
     private UIElement BuildModules()
     {
         var p = new StackPanel();
-        p.Children.Add(Caption("關掉的模組不會載入(也不會佔分頁)。重新啟動後套用。"));
+        p.Children.Add(Caption("這裡的順序就是島上分頁的順序:按住一列上下拖曳就能調整,馬上套用。關掉的模組不會載入(也不會佔分頁),開關要重新啟動後套用。"));
         p.Children.Add(new Border { Height = 10 });
-        foreach (var (id, title, defaultOn, plugin) in ModuleLoader.Discovered.OrderBy(d => d.PluginFile is not null).ThenBy(d => OrderIndex(d.Id)))
+        // 跟載入模組時一樣的排序(設定裡的順序,沒列到的照代號),畫面上看到的就是分頁的順序
+        var modules = ModuleLoader.Discovered.OrderBy(d => OrderIndex(d.Id)).ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        var ids = modules.Select(d => d.Id).ToList();
+        var cards = new List<FrameworkElement>();
+        foreach (var (id, title, defaultOn, plugin) in modules)
         {
             bool enabled = ModuleLoader.IsEnabled(_settings, id, defaultOn);
             var caption = plugin is null ? id : $"外掛 · {id} · {System.IO.Path.GetRelativePath(ModuleLoader.PluginDirectory, plugin)}";
             if (!defaultOn) caption += " · 預設關閉";
-            p.Children.Add(ToggleCard(title, caption, enabled, on =>
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            controls.Children.Add(Toggle(enabled, on =>
             {
                 ModuleLoader.SetEnabled(_settings, id, defaultOn, on);
                 Save();
                 NeedRestart();
             }));
+            controls.Children.Add(DragReorder.Handle());
+            var card = Card(title, caption, controls);
+            cards.Add(card);
+            p.Children.Add(card);
         }
+        _ = new DragReorder(p, cards, (from, to) =>
+        {
+            var id = ids[from];
+            ids.RemoveAt(from);
+            ids.Insert(to, id);
+            _settings.Modules = ids.ToList();
+            Save();
+            _main.ApplyTabOrder();
+        });
 
         p.Children.Add(Section("外掛"));
         p.Children.Add(Caption("把別人做的模組(整個資料夾)放進外掛資料夾,重新啟動 Island 就會出現在上面。只安裝你信任的外掛:它和 Island 有一樣的權限。"));

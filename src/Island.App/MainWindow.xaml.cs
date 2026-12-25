@@ -410,7 +410,7 @@ public partial class MainWindow : Window, IShellController
         if (_expandedViewsBuilt) return;
         _expandedViewsBuilt = true;
 
-        foreach (var m in _modules)
+        foreach (var m in _modules.OrderBy(TabOrder).ThenBy(m => m.Id, StringComparer.OrdinalIgnoreCase))
         {
             var view = SafeCreate(m, () => m.CreateExpandedView());
             if (view is null) continue;
@@ -433,6 +433,23 @@ public partial class MainWindow : Window, IShellController
 
         // 只有一個模組有展開畫面時不需要分頁
         TabStrip.Visibility = _tabs.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        Dispatcher.BeginInvoke(UpdateTabRow, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>分頁順序:設定裡的模組順序(設定 →「模組」可以拖曳調整)。</summary>
+    private int TabOrder(IIslandModule m)
+    {
+        int i = _settings.Modules.FindIndex(id => string.Equals(id, m.Id, StringComparison.OrdinalIgnoreCase));
+        return i < 0 ? int.MaxValue : i;
+    }
+
+    /// <summary>設定裡改了模組順序:分頁馬上照新順序排(不用重新啟動)。</summary>
+    internal void ApplyTabOrder()
+    {
+        if (!_expandedViewsBuilt) return;   // 還沒展開過:第一次展開時就會照新順序建立
+        var ordered = _tabs.OrderBy(kv => TabOrder(kv.Key)).ThenBy(kv => kv.Key.Id, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Value).ToList();
+        TabStrip.Children.Clear();
+        foreach (var tab in ordered) TabStrip.Children.Add(tab);
         Dispatcher.BeginInvoke(UpdateTabRow, DispatcherPriority.Loaded);
     }
 
