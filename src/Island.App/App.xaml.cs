@@ -55,8 +55,6 @@ public partial class App : Application
         else if (SettingsPageArg(e.Args) is { } page) window.OpenSettings(page.Length == 0 ? null : page);
         SecondLaunch.Listen(page => Dispatcher.BeginInvoke(() => window.OpenSettings(string.IsNullOrEmpty(page) ? null : page)));
         Log.Write($"啟動完成:模組 {modulesAt} ms、視窗 {clock.ElapsedMilliseconds} ms");
-        // 啟動時載入模組、建立畫面用掉的記憶體,.NET 不會自己還;等畫面穩定後壓縮一次
-        if (settings.TrimAfterStartup) MemoryTrim.Schedule(Dispatcher, TimeSpan.FromSeconds(20), force: true);
     }
 
     /// <summary>
