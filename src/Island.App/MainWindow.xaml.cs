@@ -615,9 +615,16 @@ public partial class MainWindow : Window, IShellController
     {
         if (!IsExpanded) return;
         if (_holdCount > 0 && !force) return;
-        if (IsCursorOverCapsule()) ShowSurface(Surface.Peek);
-        else ToRest();
+        // 怎麼展開就怎麼收:先縮回一排,縮完稍停再交給收起計時器回到沒事的狀態
+        // (滑鼠在這期間移回島上就停在一排)
+        ShowSurface(Surface.Peek);
+        if (IsCursorOverCapsule()) return;
+        _hideTimer.Interval = CollapseDuration.TimeSpan + PeekPause;
+        _hideTimer.Start();
     }
+
+    /// <summary>收合時停在一排的時間,讓人看得出先縮成一排。</summary>
+    private static readonly TimeSpan PeekPause = TimeSpan.FromMilliseconds(130);
 
     /// <summary>離開 Expanded 時的共同收尾(由 ShowSurface / HideSurface 呼叫)。</summary>
     private void LeaveExpanded()
@@ -988,6 +995,7 @@ public partial class MainWindow : Window, IShellController
     {
         _outsideTicks = 0;
         _hideTimer.Stop();
+        _hideTimer.Interval = HideDelay;
         if (_surface is Surface.Expanded or Surface.Peek) return;
         ShowSurface(Surface.Peek);   // 提示中移上來:提示內容保留到提示時間結束
     }
@@ -1002,6 +1010,7 @@ public partial class MainWindow : Window, IShellController
     private void OnHideTimerTick(object? sender, EventArgs e)
     {
         _hideTimer.Stop();
+        _hideTimer.Interval = HideDelay;   // 收合時可能被拉長過
         if (_surface != Surface.Peek) return;
         if (IslandRoot.ContextMenu.IsOpen || IsCursorOverCapsule())
         {
