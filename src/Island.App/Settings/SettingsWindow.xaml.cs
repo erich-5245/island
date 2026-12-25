@@ -187,7 +187,7 @@ public partial class SettingsWindow : Window
     private UIElement BuildLive()
     {
         var p = new StackPanel();
-        p.Children.Add(Caption("滑鼠移到島上時,排最前面而且正在進行的(例如正在播放)會放在中間長條,其他有東西可看的依序放進兩側小圓(最多兩個)。"));
+        p.Children.Add(Caption("滑鼠移到島上時,排最前面而且正在進行的(例如正在播放)會放在中間長條,其他有東西可看的依序放進兩側小圓(最多兩個)。按住一列上下拖曳就能調整順序。"));
         p.Children.Add(new Border { Height = 10 });
 
         var candidates = _modules.Where(m => m is IIslandCompact or IIslandActivity && m.Id is not "osd").ToList();
@@ -196,11 +196,12 @@ public partial class SettingsWindow : Window
             .Concat(candidates.Select(m => m.Id).Where(id => !_settings.LiveOrder.Any(x => Same(x, id))))
             .ToList();
 
+        var cards = new List<FrameworkElement>();
+        var ranks = new List<TextBlock>();
         for (int i = 0; i < order.Count; i++)
         {
             var id = order[i];
             var module = candidates.First(m => Same(m.Id, id));
-            int index = i;
 
             var row = new DockPanel();
             var rank = new TextBlock
@@ -213,13 +214,10 @@ public partial class SettingsWindow : Window
             };
             DockPanel.SetDock(rank, Dock.Left);
             row.Children.Add(rank);
+            ranks.Add(rank);
 
             var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(controls, Dock.Right);
-            var up = SmallButton("\uE70E", "往前", index > 0, () => Move(order, index, -1));
-            var down = SmallButton("\uE70D", "往後", index < order.Count - 1, () => Move(order, index, +1));
-            controls.Children.Add(up);
-            controls.Children.Add(down);
             if (module is IIslandCompact compact && !string.IsNullOrEmpty(compact.CompactActionLabel))
             {
                 // 點小圓:打開分頁 / 直接執行
@@ -253,22 +251,29 @@ public partial class SettingsWindow : Window
                     Save();
                 }));
             }
+            controls.Children.Add(DragReorder.Handle());
             row.Children.Add(controls);
             row.Children.Add(new TextBlock { Text = module.Title, Style = (Style)FindResource(IslandTheme.SettingsTitleText), VerticalAlignment = VerticalAlignment.Center });
 
-            p.Children.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = row, Padding = new Thickness(14, 8, 14, 8) });
+            var card = new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = row, Padding = new Thickness(14, 8, 14, 8), MinHeight = 50 };
+            cards.Add(card);
+            p.Children.Add(card);
         }
-        return p;
 
-        void Move(List<string> list, int index, int delta)
+        // 按住卡片上下拖曳排序;放開就存
+        _ = new DragReorder(p, cards, (from, to) =>
         {
-            int target = index + delta;
-            if (target < 0 || target >= list.Count) return;
-            (list[index], list[target]) = (list[target], list[index]);
-            _settings.LiveOrder = list.ToList();
+            var id = order[from];
+            order.RemoveAt(from);
+            order.Insert(to, id);
+            var rank = ranks[from];
+            ranks.RemoveAt(from);
+            ranks.Insert(to, rank);
+            for (int i = 0; i < ranks.Count; i++) ranks[i].Text = (i + 1).ToString();
+            _settings.LiveOrder = order.ToList();
             Save();
-            Show("即時狀態");
-        }
+        });
+        return p;
     }
 
     // ── 模組 ────────────────────────────────────────────
@@ -649,23 +654,6 @@ public partial class SettingsWindow : Window
         row.Children.Add(slider);
         row.Children.Add(label);
         return Card(title, caption, row);
-    }
-
-    private Button SmallButton(string glyph, string tip, bool enabled, Action click)
-    {
-        var b = new Button
-        {
-            Content = glyph,
-            ToolTip = tip,
-            IsEnabled = enabled,
-            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-            FontSize = 11,
-            Padding = new Thickness(9, 5, 9, 5),
-            Margin = new Thickness(4, 0, 0, 0),
-            Style = (Style)FindResource(IslandTheme.SettingsButton),
-        };
-        b.Click += (_, _) => click();
-        return b;
     }
 
     [DllImport("dwmapi.dll")]
