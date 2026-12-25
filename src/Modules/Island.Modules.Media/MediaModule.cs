@@ -382,9 +382,13 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         if (!s.HasSession) return;
         Host.Collapse();
         // 等島收起來、滑鼠離開後再切,避免切過去的視窗又被島的點擊處理搶回焦點
-        Host.Dispatcher.BeginInvoke(() =>
+        Host.Dispatcher.BeginInvoke(async () =>
         {
-            if (!SourceWindow.Activate(s.AppId, s.Title, Host.Log)) Host.Log($"媒體:切不到 {s.AppName}");
+            try
+            {
+                if (!await SourceWindow.ActivateAsync(s.AppId, s.Title, Host.Log)) Host.Log($"媒體:切不到 {s.AppName}");
+            }
+            catch (Exception ex) { Host.Log($"媒體:切換失敗 {ex.GetType().Name}"); }
         }, DispatcherPriority.Background);
     }
 

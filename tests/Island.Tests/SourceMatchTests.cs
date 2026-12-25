@@ -62,4 +62,19 @@ public class SourceMatchTests
         Assert.Equal(1, SourceMatch.Pick("308046B0AF4A39CB", "august", windows));
         Assert.Equal(-1, SourceMatch.Pick("308046B0AF4A39CB", "cardigan", windows));
     }
+
+    [Theory]
+    [InlineData("chrome", true)]
+    [InlineData("MSEdge", true)]
+    [InlineData("firefox", true)]
+    [InlineData("Spotify", false)]
+    public void Knows_browsers(string exe, bool expected) => Assert.Equal(expected, SourceMatch.IsBrowser(exe));
+
+    [Fact]
+    public void Title_must_contain_a_real_song_name()
+    {
+        Assert.True(SourceMatch.TitleHasSong("august - YouTube", "August"));
+        Assert.False(SourceMatch.TitleHasSong("august - YouTube", "a"));
+        Assert.False(SourceMatch.TitleHasSong("Gmail", "august"));
+    }
 }

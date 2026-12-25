@@ -14,10 +14,24 @@ public sealed record SourceCandidate(string Title, string ExeName, string? Packa
 /// </summary>
 internal static class SourceWindow
 {
-    /// <summary>切過去;找不到視窗時試著啟動那個程式(單一執行個體的程式會自己跳出來)。回傳是否有找到 / 啟動。</summary>
-    public static bool Activate(string appId, string title, Action<string> log)
+    /// <summary>
+    /// 切過去;瀏覽器的話先把播放中的分頁選起來;找不到視窗時試著啟動那個程式(單一執行個體的程式會自己跳出來)。
+    /// 找視窗 / 分頁在背景執行緒(讀分頁列約 150 ms),切前景回到呼叫的 UI 執行緒做。回傳是否有找到 / 啟動。
+    /// </summary>
+    public static async Task<bool> ActivateAsync(string appId, string title, Action<string> log)
     {
         if (string.IsNullOrEmpty(appId)) return false;
+        var target = await Task.Run(() => Find(appId, title, log));
+        if (target is { } hwnd)
+        {
+            if (!WindowFinder.Activate(hwnd)) log("媒體:切換視窗失敗");
+            return true;
+        }
+        return Launch(appId, log);
+    }
+
+    private static IntPtr? Find(string appId, string title, Action<string> log)
+    {
         var windows = WindowFinder.List(includeFolders: false);
         bool packaged = SourceMatch.IsPackaged(appId);
         var candidates = windows.Select(w => new SourceCandidate(
@@ -26,13 +40,23 @@ internal static class SourceWindow
             packaged ? WindowFinder.PackagedAppId(w.Handle) : null)).ToList();
 
         int pick = SourceMatch.Pick(appId, title, candidates);
-        if (pick >= 0)
+        if (pick < 0) return null;
+
+        // 瀏覽器、而且選到的視窗標題沒有歌名(播 YouTube 的分頁在背景):到分頁列找那個分頁並選起來
+        var picked = candidates[pick];
+        if (SourceMatch.IsBrowser(picked.ExeName) && !SourceMatch.TitleHasSong(picked.Title, title))
         {
-            bool ok = WindowFinder.Activate(windows[pick].Handle);
-            if (!ok) log($"媒體:切換到 {candidates[pick].ExeName} 失敗");
-            return true;
+            for (int i = 0; i < windows.Count; i++)
+            {
+                if (!string.Equals(candidates[i].ExeName, picked.ExeName, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    if (BrowserTabs.Select(windows[i].Handle, title)) return windows[i].Handle;
+                }
+                catch (Exception ex) { log($"媒體:讀不到分頁 {ex.GetType().Name}"); break; }
+            }
         }
-        return Launch(appId, log);
+        return windows[pick].Handle;
     }
 
     /// <summary>沒有看得到的視窗(例如 Spotify 關到系統匣):再執行一次那個程式,它會把自己的視窗叫出來。</summary>
@@ -92,14 +116,24 @@ public static class SourceMatch
     public static int Pick(string appId, string title, IReadOnlyList<SourceCandidate> windows)
     {
         var song = title.Trim();
-        bool hasSong = song.Length >= 2;
         bool Same(SourceCandidate w) => SameApp(appId, w);
-        bool HasSong(SourceCandidate w) => hasSong && w.Title.Contains(song, StringComparison.OrdinalIgnoreCase);
+        bool HasSong(SourceCandidate w) => TitleHasSong(w.Title, song);
 
         for (int i = 0; i < windows.Count; i++) if (Same(windows[i]) && HasSong(windows[i])) return i;
         for (int i = 0; i < windows.Count; i++) if (Same(windows[i])) return i;
         for (int i = 0; i < windows.Count; i++) if (HasSong(windows[i])) return i;
         return -1;
+    }
+
+    /// <summary>會有分頁、而且分頁列可以用 UI Automation 讀的瀏覽器。</summary>
+    public static bool IsBrowser(string exeName) =>
+        exeName.ToLowerInvariant() is "chrome" or "msedge" or "brave" or "vivaldi" or "opera" or "firefox" or "chromium" or "arc";
+
+    /// <summary>視窗 / 分頁標題含歌名嗎(歌名太短不算,避免亂配)。</summary>
+    public static bool TitleHasSong(string windowTitle, string song)
+    {
+        song = song.Trim();
+        return song.Length >= 2 && windowTitle.Contains(song, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool SameApp(string appId, SourceCandidate w)
