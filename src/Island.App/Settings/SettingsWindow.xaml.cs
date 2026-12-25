@@ -161,6 +161,8 @@ public partial class SettingsWindow : Window
         p.Children.Add(Section("進階"));
         p.Children.Add(ToggleCard("軟體算圖", "省記憶體(約少一半)。如果動畫不夠順可以關掉改用 GPU。重新啟動後套用。",
             _settings.SoftwareRendering, on => { _settings.SoftwareRendering = on; Save(); NeedRestart(); }));
+        p.Children.Add(ToggleCard("啟動後釋放記憶體", "啟動 20 秒後把用不到的記憶體還給系統,不用等第一次展開。只在啟動時做一次,之後不會多耗資源。下次啟動時套用。",
+            _settings.TrimAfterStartup, on => { _settings.TrimAfterStartup = on; Save(); }));
         return p;
 
         void AddChoice(StackPanel panel, string label, string value)

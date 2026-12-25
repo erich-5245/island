@@ -58,6 +58,9 @@ internal sealed class IslandSettings
     /// </summary>
     public bool SoftwareRendering { get; set; } = true;
 
+    /// <summary>啟動完成 20 秒後壓縮一次記憶體(不用等第一次展開再收起來)。</summary>
+    public bool TrimAfterStartup { get; set; } = true;
+
     /// <summary>
     /// 滑鼠移過去時「即時狀態」的優先順序:第一個有活動的放中間長條,
     /// 其餘有東西可看的(最多兩個)放左右小圓。沒列出的模組排在後面。
