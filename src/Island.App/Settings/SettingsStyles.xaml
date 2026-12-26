@@ -5,7 +5,7 @@
 
     <SolidColorBrush x:Key="Settings.WindowBg" Color="#1C1C1E" />
     <SolidColorBrush x:Key="Settings.CardBg" Color="#252527" />
-    <StaticResource x:Key="Island.Settings.CardBackground" ResourceKey="Settings.CardBg" />
+    <SolidColorBrush x:Key="Island.Settings.CardBackground" Color="#252527" />   <!-- 跟 Settings.CardBg 同色,公開給模組 / 外掛用 -->
     <SolidColorBrush x:Key="Settings.CardBorder" Color="#2F2F32" />
     <SolidColorBrush x:Key="Settings.Control" Color="#2C2C2E" />
     <SolidColorBrush x:Key="Settings.ControlHover" Color="#3A3A3C" />
