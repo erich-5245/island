@@ -91,4 +91,62 @@ public class AgentsTests
         Assert.Equal("2 小時", AgentBoard.FormatDuration(TimeSpan.FromHours(2)));
         Assert.Equal("10 分鐘前", AgentBoard.FormatAgo(TimeSpan.FromMinutes(10)));
     }
+
+    [Fact]
+    public void Antigravity_counts_recent_db_or_wal_writes_as_running()
+    {
+        var starts = new Dictionary<string, DateTime>();
+        var now = T0;
+        var files = new[]
+        {
+            ("a.db", now.AddMinutes(-5)), ("a.db-wal", now.AddSeconds(-10)),   // 正在寫 wal
+            ("b.db", now.AddMinutes(-3)), ("b.db-shm", now.AddSeconds(-1)),    // shm 讀取時也會變,不算
+            ("c.db", now.AddHours(-2)),                                         // 太久沒動,不列
+            ("notes.txt", now),
+        };
+        var list = AntigravityActivity.Classify("桌面版", files, now, starts);
+        Assert.Equal(2, list.Count);
+        var a = list.Single(s => s.Key.EndsWith(":a"));
+        Assert.True(a.Busy);
+        Assert.Equal("Antigravity", a.Agent);
+        Assert.Equal("Antigravity · 桌面版", a.Name);
+        Assert.Null(a.HostSessionId);
+        var b = list.Single(s => s.Key.EndsWith(":b"));
+        Assert.False(b.Busy);
+        Assert.Equal(now.AddMinutes(-3), b.Since);
+    }
+
+    [Fact]
+    public void Antigravity_keeps_its_start_while_writing_and_finishes_when_quiet()
+    {
+        var starts = new Dictionary<string, DateTime>();
+        var board = new AgentBoard();
+        AgentSession At(DateTime now, DateTime write) =>
+            Assert.Single(AntigravityActivity.Classify("命令列", [("x.db", write)], now, starts));
+
+        var first = At(T0, T0);
+        board.Update([first], T0);
+        Assert.Equal(T0, first.Since);
+        var later = At(T0.AddMinutes(3), T0.AddMinutes(3).AddSeconds(-5));
+        Assert.Equal(T0, later.Since);                      // 一直在寫:開始時間不變
+        board.Update([later], T0.AddMinutes(3));
+
+        var quiet = At(T0.AddMinutes(4), T0.AddMinutes(3).AddSeconds(-5));
+        Assert.False(quiet.Busy);
+        board.Update([quiet], T0.AddMinutes(4));
+        Assert.Empty(board.Running);
+        var done = Assert.Single(board.RecentDone(T0.AddMinutes(4)));
+        Assert.Equal("Antigravity", done.Agent);
+        Assert.Equal(T0.AddMinutes(3).AddSeconds(-5), done.At);   // 用最後一次寫入當作跑完的時間
+    }
+
+    [Fact]
+    public void Claude_and_antigravity_with_the_same_number_do_not_clash()
+    {
+        var board = new AgentBoard();
+        var claude = S(0, true);
+        var ag = new AgentSession(0, 0, "Antigravity · 命令列", true, T0, null) { Key = "antigravity:命令列:0", Agent = "Antigravity" };
+        board.Update([claude, ag], T0);
+        Assert.Equal(2, board.Running.Count);
+    }
 }

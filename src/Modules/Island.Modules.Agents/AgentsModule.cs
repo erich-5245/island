@@ -13,8 +13,9 @@ using Island.Core;
 namespace Island.Modules.Agents;
 
 /// <summary>
-/// AI 代理狀態:顯示哪些 Claude 對話正在跑、跑了多久。
-/// 資料來源是 Claude 自己寫的 ~/.claude/sessions/&lt;pid&gt;.json(用 FileSystemWatcher 監看,閒置時不輪詢)。
+/// AI 代理狀態:顯示哪些 Claude / Antigravity 對話正在跑、跑了多久。
+/// 資料來源:Claude 自己寫的 ~/.claude/sessions/&lt;pid&gt;.json;Antigravity 對話資料庫的修改時間
+/// (見 <see cref="AntigravityActivity"/>)。都用 FileSystemWatcher 監看,閒置時不輪詢。
 /// 「做完了」交給 Claude 桌面版本來就會發的通知,這裡不再跳出,只在分頁裡用灰色列出最近做完的。
 /// 隱私:log 只記數量,不記對話名稱;從不讀對話內容。
 /// </summary>
@@ -22,13 +23,20 @@ public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpa
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan RunningTick = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan AntigravityTick = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan RetrySetup = TimeSpan.FromMinutes(5);
 
+    /// <summary>監看的資料夾:Claude 的狀態檔,和 Antigravity 桌面版 / 命令列的對話資料庫。</summary>
+    private sealed record Source(string Dir, string Filter, string? AntigravityLabel)
+    {
+        public FileSystemWatcher? Watcher;
+    }
+
     private readonly AgentBoard _board = new();
-    private FileSystemWatcher? _watcher;
+    private readonly Dictionary<string, DateTime> _antigravityStarts = new();
+    private readonly List<Source> _sources = new();
     private DispatcherTimer? _debounce;
     private DispatcherTimer? _tick;
-    private string _dir = "";
     private int _scanVersion;
     private bool _wasRelevant;
     private AgentCompact? _compact;
@@ -50,63 +58,81 @@ public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpa
 
     protected override void OnInitialize()
     {
-        _dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "sessions");
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _sources.Add(new Source(System.IO.Path.Combine(home, ".claude", "sessions"), "*.json", null));
+        _sources.Add(new Source(System.IO.Path.Combine(home, ".gemini", "antigravity", "conversations"), "*", "桌面版"));
+        _sources.Add(new Source(System.IO.Path.Combine(home, ".gemini", "antigravity-cli", "conversations"), "*", "命令列"));
+
         _debounce = new DispatcherTimer(DispatcherPriority.Background, Host.Dispatcher) { Interval = Debounce };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Scan(); };
-        // 有對話在跑時才每分鐘看一次(更新「跑了幾分鐘」,也抓到當掉沒清掉狀態檔的對話);沒找到資料夾時改成每 5 分鐘找一次
+        // 有對話在跑時才定時看(更新「跑了幾分鐘」、抓到當掉的對話、Antigravity 停止寫入就算跑完);
+        // 有資料夾還不存在時,每 5 分鐘再找一次
         _tick = new DispatcherTimer(DispatcherPriority.Background, Host.Dispatcher) { Interval = RunningTick };
-        _tick.Tick += (_, _) => { if (_watcher is null) TryWatch(); Scan(); };
+        _tick.Tick += (_, _) => { TryWatch(); Scan(); };
         TryWatch();
         Scan();
     }
 
     private void TryWatch()
     {
-        if (_watcher is not null || !Directory.Exists(_dir)) return;
-        try
+        foreach (var src in _sources)
         {
-            _watcher = new FileSystemWatcher(_dir, "*.json")
+            if (src.Watcher is not null || !Directory.Exists(src.Dir)) continue;
+            try
             {
-                IncludeSubdirectories = false,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
-                InternalBufferSize = 8192,
-            };
-            FileSystemEventHandler on = (_, _) => Kick();
-            _watcher.Created += on;
-            _watcher.Changed += on;
-            _watcher.Deleted += on;
-            _watcher.Renamed += (_, _) => Kick();
-            _watcher.Error += (_, _) => Kick();
-            _watcher.EnableRaisingEvents = true;
-            Host.Log("代理:監看 Claude 狀態檔");
-        }
-        catch (Exception ex)
-        {
-            _watcher?.Dispose();
-            _watcher = null;
-            Host.Log($"代理:無法監看狀態檔:{ex.Message}");
+                var w = new FileSystemWatcher(src.Dir, src.Filter)
+                {
+                    IncludeSubdirectories = false,
+                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite,
+                    InternalBufferSize = 8192,
+                };
+                FileSystemEventHandler on = (_, _) => Kick();
+                w.Created += on;
+                w.Changed += on;
+                w.Deleted += on;
+                w.Renamed += (_, _) => Kick();
+                w.Error += (_, _) => Kick();
+                w.EnableRaisingEvents = true;
+                src.Watcher = w;
+                Host.Log($"代理:監看 {(src.AntigravityLabel is { } l ? $"Antigravity {l}" : "Claude")}");
+            }
+            catch (Exception ex)
+            {
+                Host.Log($"代理:無法監看資料夾:{ex.Message}");
+            }
         }
     }
 
-    /// <summary>檔案變了:等一下再讀(Claude 一次會連寫好幾下)。可從任何執行緒呼叫。</summary>
-    private void Kick() => Host.Dispatcher.BeginInvoke(() => { _debounce!.Stop(); _debounce.Start(); });
+    /// <summary>
+    /// 檔案變了:300 毫秒後讀一次。計時中就不重新計時,所以一直在寫的資料庫也會每 300 毫秒更新一次,
+    /// 不會因為一直有事件而永遠等不到。可從任何執行緒呼叫。
+    /// </summary>
+    private void Kick() => Host.Dispatcher.BeginInvoke(() => { if (!_debounce!.IsEnabled) _debounce.Start(); });
 
     private async void Scan()
     {
         int version = ++_scanVersion;
-        var dir = _dir;
+        var sources = _sources.Select(s => (s.Dir, s.AntigravityLabel)).ToList();
+        var starts = new Dictionary<string, DateTime>(_antigravityStarts);
         List<AgentSession> sessions;
-        try { sessions = await Task.Run(() => ReadAll(dir)); }
+        try { sessions = await Task.Run(() => ReadAll(sources, starts, DateTime.Now)); }
         catch (Exception ex) { Host.Log($"代理:讀取失敗:{ex.Message}"); return; }
         if (version != _scanVersion) return;
+        _antigravityStarts.Clear();
+        foreach (var (k, v) in starts) _antigravityStarts[k] = v;
 
         int before = _board.Running.Count;
         bool changed = _board.Update(sessions, DateTime.Now);
         if (before != _board.Running.Count) Host.Log($"代理:執行中 {_board.Running.Count} 個");
 
-        if (_board.Running.Count > 0 || _watcher is null)
+        bool missing = _sources.Any(s => s.Watcher is null);
+        TimeSpan? next =
+            _board.Running.Any(r => r.Agent == "Antigravity") ? AntigravityTick :
+            _board.Running.Count > 0 ? RunningTick :
+            missing ? RetrySetup : null;
+        if (next is { } interval)
         {
-            _tick!.Interval = _watcher is null ? RetrySetup : RunningTick;
+            if (_tick!.Interval != interval) _tick.Interval = interval;
             if (!_tick.IsEnabled) _tick.Start();
         }
         else _tick!.Stop();
@@ -114,8 +140,35 @@ public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpa
         if (changed || _wasRelevant != IsCompactRelevant) Refresh();
     }
 
-    /// <summary>讀所有狀態檔,只留下程序還活著的。</summary>
-    internal static List<AgentSession> ReadAll(string dir)
+    private static List<AgentSession> ReadAll(List<(string Dir, string? AntigravityLabel)> sources, Dictionary<string, DateTime> starts, DateTime now)
+    {
+        var all = new List<AgentSession>();
+        foreach (var (dir, label) in sources)
+        {
+            if (label is null) all.AddRange(ReadClaude(dir));
+            else all.AddRange(AntigravityActivity.Classify(label, ListWrites(dir, now), now, starts));
+        }
+        return all;
+    }
+
+    /// <summary>資料夾裡的檔案和修改時間(只取最近改過的,省得一直讀很舊的)。</summary>
+    private static IEnumerable<(string, DateTime)> ListWrites(string dir, DateTime now)
+    {
+        if (!Directory.Exists(dir)) yield break;
+        IEnumerable<FileInfo> files;
+        try { files = new DirectoryInfo(dir).EnumerateFiles().ToList(); }
+        catch (IOException) { yield break; }
+        catch (UnauthorizedAccessException) { yield break; }
+        foreach (var f in files)
+        {
+            DateTime t;
+            try { t = f.LastWriteTime; } catch { continue; }
+            if (now - t <= AntigravityActivity.Remember) yield return (f.Name, t);
+        }
+    }
+
+    /// <summary>讀 Claude 的狀態檔,只留下程序還活著的。</summary>
+    internal static List<AgentSession> ReadClaude(string dir)
     {
         var list = new List<AgentSession>();
         if (!Directory.Exists(dir)) return list;
@@ -185,7 +238,7 @@ public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpa
     {
         _debounce?.Stop();
         _tick?.Stop();
-        _watcher?.Dispose();
+        foreach (var src in _sources) src.Watcher?.Dispose();
         base.Dispose();
     }
 }
@@ -297,7 +350,7 @@ internal sealed class AgentsView : Grid
         var now = DateTime.Now;
         var running = _module.Running;
         var done = _module.RecentDone;
-        _header.Text = running.Count > 0 ? $"Claude · {running.Count} 個執行中" : "Claude · 沒有在跑的對話";
+        _header.Text = running.Count > 0 ? $"{running.Count} 個執行中" : "沒有在跑的對話";
         _rows.Children.Clear();
         bool first = true;
         foreach (var s in running)
@@ -314,7 +367,7 @@ internal sealed class AgentsView : Grid
         if (first)
         {
             var empty = AgentUi.Text(12, AgentUi.Gray);
-            empty.Text = "Claude Code 或桌面版有對話在跑時,會列在這裡";
+            empty.Text = "Claude 或 Antigravity 有對話在跑時,會列在這裡";
             empty.Margin = new Thickness(2, 10, 0, 0);
             _rows.Children.Add(empty);
         }
