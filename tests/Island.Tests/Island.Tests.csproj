@@ -33,6 +33,7 @@
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Network\Island.Modules.Network.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Reminder\Island.Modules.Reminder.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Bluetooth\Island.Modules.Bluetooth.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Agents\Island.Modules.Agents.csproj" />
   </ItemGroup>
 
 </Project>
