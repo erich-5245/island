@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -52,7 +53,8 @@ public interface IIslandSettingsPreview
 /// <summary>預覽用的島尺寸(外殼提供,跟著「外觀」的設定)。</summary>
 public sealed record IslandPreviewMetrics(
     double CollapsedWidth, double CollapsedHeight, double PeekWidth,
-    double ExpandedWidth, double ExpandedHeight, double Roundness, bool ShowNotch);
+    double ExpandedWidth, double ExpandedHeight, double Roundness, bool ShowNotch,
+    bool ShowBorder = true, double TopOffset = 8, string? FontFamily = null);
 
 /// <summary>
 /// 設定頁的「預覽」區:一個縮小的假螢幕上緣,島用和真的島一樣的筆刷和尺寸畫,依序演出幾段後停住。
@@ -84,6 +86,7 @@ public sealed class IslandPreview : Border
     private int _index;
     private bool _playing;
     private PreviewStage? _shown;
+    private int _swapGen;   // 每換一次內容 +1;舊的淡出動畫結束時發現被取代了就不動
 
     /// <param name="stages">產生要播的幾段(每次播放重新呼叫)。</param>
     /// <param name="owner">設定改了時用 <see cref="Invalidate"/>(owner) 讓這個預覽重播;通常傳模組本身。</param>
@@ -98,8 +101,9 @@ public sealed class IslandPreview : Border
         _island.SetResourceReference(BorderBrushProperty, IslandTheme.CapsuleBorder);
         _island.RenderTransform = _slide;
         _island.Child = _content;
-        _content.SetResourceReference(Control.FontFamilyProperty, "IslandFont");
-        _notch.SetResourceReference(BackgroundProperty, "CapsuleBrush");
+        // 內容依島的圓角裁切(例如播放頁的光影不會超出四角)
+        _content.SizeChanged += (_, _) => ClipContent();
+                _notch.SetResourceReference(BackgroundProperty, "CapsuleBrush");
         _left.SetResourceReference(BackgroundProperty, "CapsuleBrush");
         _left.SetResourceReference(BorderBrushProperty, IslandTheme.CapsuleBorder);
         _right.SetResourceReference(BackgroundProperty, "CapsuleBrush");
@@ -154,7 +158,12 @@ public sealed class IslandPreview : Border
 
         // 預覽區裡按滑鼠不要變成拖曳排序
         MouseLeftButtonDown += (_, e) => e.Handled = true;
-        MouseEnter += (_, _) => { if (!_playing) Replay(); };
+        // 滑鼠移到假螢幕上才重播(不包含標題列,要去按「重播」時不會先自己播一次)
+        frame.MouseEnter += (_, _) => { if (!_playing && IsLoaded) Replay(); };
+
+        // 先算好高度,頁面一建好就是最後的大小(跳到某一段時位置才準)
+        LoadStages();
+        ApplyMetrics();
 
         _timer.Tick += (_, _) => Next();
         Loaded += (_, _) =>
@@ -165,18 +174,20 @@ public sealed class IslandPreview : Border
         Unloaded += (_, _) =>
         {
             Stop();
+            StopAnimations();
             Unregister(this);
+            // 放掉假內容(收起「看看」、換頁、關掉設定視窗後不留著)
+            _content.Content = null;
+            _left.Child = null;
+            _right.Child = null;
+            _shown = null;
         };
     }
 
     /// <summary>設定改了:有用這個 owner 的預覽(看得到的)全部重播。</summary>
     public static void Invalidate(object owner)
     {
-        lock (Live)
-        {
-            foreach (var weak in Live.ToList())
-                if (weak.TryGetTarget(out var p) && ReferenceEquals(p._owner, owner) && p.IsLoaded) p.Replay();
-        }
+        foreach (var p in Targets(owner)) p.Replay();
     }
 
     /// <summary>
@@ -184,17 +195,31 @@ public sealed class IslandPreview : Border
     /// </summary>
     public static void Refresh(object owner)
     {
+        foreach (var p in Targets(owner)) p.ShowFinal();
+    }
+
+    /// <summary>鎖裡只挑出目標(順便清掉已回收的);播放在鎖外做,不在鎖裡跑模組的程式。只處理這個執行緒的。</summary>
+    private static List<IslandPreview> Targets(object owner)
+    {
+        var list = new List<IslandPreview>();
         lock (Live)
         {
-            foreach (var weak in Live.ToList())
-                if (weak.TryGetTarget(out var p) && ReferenceEquals(p._owner, owner) && p.IsLoaded) p.ShowFinal();
+            Live.RemoveAll(w => !w.TryGetTarget(out _));
+            foreach (var weak in Live)
+                if (weak.TryGetTarget(out var p) && ReferenceEquals(p._owner, owner)) list.Add(p);
         }
+        return list.Where(p => p.Dispatcher.CheckAccess() && p.IsLoaded).ToList();
+    }
+
+    private void LoadStages()
+    {
+        try { _stages = _source() ?? []; }
+        catch { _stages = []; }
     }
 
     private void ShowFinal()
     {
-        try { _stages = _source() ?? []; }
-        catch { _stages = []; }
+        LoadStages();
         Stop();
         if (_stages.Count == 0) return;
         ApplyMetrics();
@@ -205,8 +230,7 @@ public sealed class IslandPreview : Border
     /// <summary>從第一段重新播放。</summary>
     public void Replay()
     {
-        try { _stages = _source() ?? []; }
-        catch { _stages = []; }
+        LoadStages();
         Stop();
         if (_stages.Count == 0) return;
         ApplyMetrics();
@@ -227,6 +251,30 @@ public sealed class IslandPreview : Border
     {
         _timer.Stop();
         _playing = false;
+    }
+
+    /// <summary>停掉所有進行中的動畫,停在目前的值(離開頁面時)。</summary>
+    private void StopAnimations()
+    {
+        _swapGen++;
+        Freeze(_island, WidthProperty);
+        Freeze(_island, HeightProperty);
+        Freeze(_slide, TranslateTransform.YProperty);
+        Freeze(_notch, OpacityProperty);
+        Freeze(_content, OpacityProperty);
+        foreach (var c in new[] { _left, _right })
+        {
+            Freeze(c, OpacityProperty);
+            if (c.RenderTransform is TranslateTransform t) Freeze(t, TranslateTransform.XProperty);
+        }
+
+        static void Freeze(IAnimatable target, DependencyProperty property)
+        {
+            var d = (DependencyObject)target;
+            var now = d.GetValue(property);
+            target.BeginAnimation(property, null);
+            d.SetValue(property, now);
+        }
     }
 
     private void Next()
@@ -252,17 +300,37 @@ public sealed class IslandPreview : Border
         var m = M;
         // 有展開的段落才需要那麼高;只有膠囊和一排時矮一點,不留一大片空白
         bool expands = _stages.Any(st => st.Shape == PreviewShape.Expanded);
-        _screen.Height = expands ? m.ExpandedHeight + 24 : m.CollapsedHeight + 30;
+        double top = Top(m);
+        _screen.Height = (expands ? m.ExpandedHeight : m.CollapsedHeight) + top + 16;
+        var border = new Thickness(m.ShowBorder ? 1 : 0);
+        _island.BorderThickness = _left.BorderThickness = _right.BorderThickness = border;
+        // 字型跟著主題(沒指定就用 Island 預設字型);假內容的文字都從這裡繼承
+        if (!string.IsNullOrWhiteSpace(m.FontFamily))
+        {
+            try { TextElement.SetFontFamily(_screen, new FontFamily(m.FontFamily)); }
+            catch { _screen.SetResourceReference(TextElement.FontFamilyProperty, "IslandFont"); }
+        }
+        else _screen.SetResourceReference(TextElement.FontFamilyProperty, "IslandFont");
         _left.Width = _left.Height = _right.Width = _right.Height = m.CollapsedHeight;
         _left.CornerRadius = _right.CornerRadius = new CornerRadius(m.CollapsedHeight / 2);
         _notch.Visibility = m.ShowNotch ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void ClipContent()
+    {
+        double w = _content.ActualWidth, h = _content.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        double r = Math.Max(0, _island.CornerRadius.TopLeft - _island.BorderThickness.Left);
+        _content.Clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
+    }
+
+    private static double Top(IslandPreviewMetrics m) => Math.Clamp(m.TopOffset, 0, 40);
+
     private void Show(PreviewStage stage, bool animate)
     {
         _shown = stage;
         var m = M;
-        double top = 8;
+        double top = Top(m);
         double h = stage.Shape == PreviewShape.Expanded ? m.ExpandedHeight : m.CollapsedHeight;
         double w = stage.Shape switch
         {
@@ -273,6 +341,7 @@ public sealed class IslandPreview : Border
         w = Math.Min(w, ScreenWidth - 2 * (m.CollapsedHeight + CircleGap) - 8);
         double radius = stage.Shape == PreviewShape.Expanded ? 8 + 16 * m.Roundness : 6 + (h / 2 - 6) * m.Roundness;
         _island.CornerRadius = new CornerRadius(radius);
+        ClipContent();
         _island.Margin = new Thickness(0, top, 0, 0);
 
         var duration = TimeSpan.FromMilliseconds(animate ? 320 : 0);
@@ -322,11 +391,13 @@ public sealed class IslandPreview : Border
             content.VerticalAlignment = VerticalAlignment.Center;
             circle.Child = content;
         }
+        else if (!animate) circle.Child = null;
         Animate(circle, OpacityProperty, content is null ? 0 : 1, duration);
     }
 
-    private static void Swap(ContentControl host, FrameworkElement? next, bool animate)
+    private void Swap(ContentControl host, FrameworkElement? next, bool animate)
     {
+        int gen = ++_swapGen;
         if (!animate)
         {
             host.BeginAnimation(OpacityProperty, null);
@@ -338,6 +409,7 @@ public sealed class IslandPreview : Border
         Timeline.SetDesiredFrameRate(fadeOut, 30);
         fadeOut.Completed += (_, _) =>
         {
+            if (gen != _swapGen || !IsLoaded) return;   // 已經換成別的內容,或離開這頁了
             host.Content = next;
             var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { BeginTime = TimeSpan.FromMilliseconds(80) };
             Timeline.SetDesiredFrameRate(fadeIn, 30);
@@ -391,8 +463,7 @@ public sealed class IslandPreview : Border
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        t.SetResourceReference(TextBlock.FontFamilyProperty, "IslandFont");
-        return t;
+        return t;   // 字型從預覽繼承(跟著主題的字型)
     }
 
     /// <summary>強調色的文字。</summary>

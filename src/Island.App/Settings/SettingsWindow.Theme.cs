@@ -24,7 +24,7 @@ public partial class SettingsWindow
         var p = new List<UIElement>();
 
         // ── 預設主題 + 我的主題 ──
-        p.Add(Section("主題"));
+        p.Add(Anchor("主題"));
         var presets = new WrapPanel();
         foreach (var preset in ThemeSettings.Presets) presets.Children.Add(ThemeTile(preset, deletable: false));
         foreach (var mine in _settings.CustomThemes) presets.Children.Add(ThemeTile(mine, deletable: true));
@@ -129,8 +129,8 @@ public partial class SettingsWindow
         Theme.Normalize();
         Save();
         _main.ApplyTheme();
-        IslandPreview.Refresh(AppearanceOwner);
-        if (rebuild) Show("外觀", keepScroll: true);
+        if (rebuild) Show("外觀", keepScroll: true);   // 整頁重建,預覽也跟著重畫
+        else IslandPreview.Refresh(AppearanceOwner);
     }
 
     /// <summary>外觀和某個預設 / 我的主題完全一樣時用它的名字,否則叫「自訂」。</summary>

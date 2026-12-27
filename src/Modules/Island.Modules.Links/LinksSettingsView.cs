@@ -21,7 +21,7 @@ internal sealed class LinksSettingsView : StackPanel
     {
         _module = module;
 
-        Children.Add(Caption("點島上的捷徑:程式已經開著就切到它的視窗(最小化的會還原),沒開就幫你打開。也可以在「捷徑」分頁開著時,把程式、捷徑或資料夾直接拖到島上。\n標星號的捷徑(最多兩個)會變成小圓:滑鼠移到島上就看得到,點一下直接切過去。其他捷徑展開島在「捷徑」分頁點,或按 Ctrl+Alt+1…9 切到第 1…9 個(設定 →「一般」可關掉)。"));
+        Children.Add(Caption("點島上的捷徑:程式已經開著就切到它的視窗(最小化的會還原),沒開就幫你打開。也可以在「捷徑」分頁開著時,把程式、捷徑或資料夾直接拖到島上。\n標星號的捷徑(最多兩個)會變成小圓:滑鼠移到島上就看得到,點一下直接切過去。其他捷徑展開島在「捷徑」分頁點,或按 Ctrl+Alt+1…9 切到第 1…9 個(設定 →「一般」→「進階」可關掉)。"));
         Children.Add(new Border { Height = 10 });
 
         // 目前的捷徑
@@ -95,8 +95,10 @@ internal sealed class LinksSettingsView : StackPanel
         mp.Children.Add(urlRow);
         _status = Caption("");
         _status.Margin = new Thickness(0, 8, 0, 0);
-        mp.Children.Add(_status);
         moreCard.Child = mp;
+        // 加入的結果(主區塊和進階都會用到)放在外面,收起「進階」時也看得到
+        _status.Margin = new Thickness(2, 6, 0, 0);
+        Children.Add(_status);
         Children.Add(IslandSettingsUI.Advanced("links", stripCard, moreCard));
 
         // 模組一直活著,設定頁關掉就要退訂,不然舊的頁面會留在記憶體裡、每次變動都跟著重建

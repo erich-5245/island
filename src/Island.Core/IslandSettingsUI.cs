@@ -157,7 +157,10 @@ public static class IslandSettingsUI
             Margin = new Thickness(2, 14, 0, 8),
             Children = { label, arrow, count },
             ToolTip = "顯示 / 收起比較少用到的設定",
+            Focusable = true,
+            FocusVisualStyle = null,
         };
+        System.Windows.Automation.AutomationProperties.SetName(head, "進階");
         label.Foreground = arrow.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xB8, 0xB8, 0xB8));
 
         void Apply()
@@ -166,7 +169,20 @@ public static class IslandSettingsUI
             arrow.RenderTransform = new System.Windows.Media.RotateTransform(open ? 180 : 0);
             count.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         }
+        bool pressed = false;   // 要在標題上按下又放開才算(從別處拖過來放開不算)
+        head.MouseLeftButtonDown += (_, e) => { pressed = true; e.Handled = true; head.Focus(); };
+        head.MouseLeave += (_, _) => pressed = false;
         head.MouseLeftButtonUp += (_, _) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            Toggle();
+        };
+        head.KeyDown += (_, e) =>
+        {
+            if (e.Key is System.Windows.Input.Key.Space or System.Windows.Input.Key.Enter) { e.Handled = true; Toggle(); }
+        };
+        void Toggle()
         {
             open = !open;
             if (AdvancedSetOpen is { } set) set(key, open);
@@ -174,7 +190,7 @@ public static class IslandSettingsUI
             else OpenFallback.Remove(key);
             Apply();
             if (open) head.Dispatcher.BeginInvoke(() => body.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
-        };
+        }
         Apply();
         return new StackPanel { Children = { head, body } };
     }

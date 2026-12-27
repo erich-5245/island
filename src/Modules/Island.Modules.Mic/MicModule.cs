@@ -130,6 +130,7 @@ public sealed class MicModule : IslandModuleBase, IIslandActivity, IIslandCompac
             if (_hotkey is null || !_hotkey.Set(text)) return false;
             _options.Hotkey = text;
             IslandJson.Save(_file, _options);
+            IslandPreview.Invalidate(this);
             return true;
         }));
         p.Children.Add(IslandSettingsUI.ToggleCard("靜音時顯示小圓", "靜音期間島上一直有紅色的麥克風小圓,點它取消靜音。",

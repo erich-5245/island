@@ -223,12 +223,14 @@ public sealed class BluetoothModule : IslandModuleBase, IIslandActivity, IIsland
                 Center = () => IslandPreview.Row(8, IslandPreview.Glyph(BtGlyphs.BatteryLow, 14, Color.FromRgb(0xFF, 0x9F, 0x0A)), IslandPreview.Text("耳機 電量低", 13), IslandPreview.Text("15%", 12, dim: true)),
                 Caption = $"電量降到 {LowBattery}% 以下時提示一次",
             });
+        bool any = stages.Count > 1 || _options.LowBatteryCircle;
         stages.Add(new()
         {
             Shape = PreviewShape.Capsule,
             Center = () => IslandPreview.Text("14:30", 13, bold: true),
             Right = _options.LowBatteryCircle ? () => IslandPreview.Glyph(BtGlyphs.BatteryLow, 13, Color.FromRgb(0xFF, 0x9F, 0x0A)) : null,
-            Caption = _options.LowBatteryCircle ? "電量低的期間,旁邊一直有一個電池小圓" : "提示完就收回去,不留小圓",
+            Caption = !any ? "藍牙提示都關掉了,耳機連上或沒電時島不會出聲"
+                : _options.LowBatteryCircle ? "電量低的期間,旁邊一直有一個電池小圓" : "提示完就收回去,不留小圓",
         });
         return stages;
     }

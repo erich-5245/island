@@ -29,6 +29,10 @@ public partial class SettingsWindow : Window
     /// <summary>目前這頁可以捲過去的段落(段落名 → 元件)。</summary>
     private readonly Dictionary<string, FrameworkElement> _anchors = [];
     private readonly IIslandSettingsPage? _updatePage;
+    /// <summary>目前這頁放進來的模組設定畫面。模組會把畫面存在欄位裡,換頁 / 關視窗時要從頁面拆下來,才不會連帶抓住整個視窗。</summary>
+    private readonly List<UIElement> _moduleViews = [];
+    /// <summary>「看看」為關掉的模組暫時建的實例,收起 / 換頁 / 關視窗時釋放。</summary>
+    private readonly List<IDisposable> _temporary = [];
 
     // 頁面預覽的 owner:設定改了用 IslandPreview.Invalidate / Refresh 通知
     internal readonly object GeneralOwner = new();
@@ -49,17 +53,20 @@ public partial class SettingsWindow : Window
         _modules = modules;
         InitializeComponent();
 
-        // 預覽用目前的島尺寸;「進階」的展開狀態存進設定檔
+        // 預覽用目前的島尺寸;「進階」的展開狀態存進設定檔。
+        // 這兩個是靜態的掛鉤,只抓設定物件(活得跟 App 一樣久),不抓這個視窗,關掉後視窗才能被回收。
+        var s = settings;
         IslandPreview.Metrics = () => new IslandPreviewMetrics(
-            _settings.CollapsedWidth, _settings.CollapsedHeight, _settings.PeekWidth,
-            _settings.ExpandedWidth, _settings.ExpandedHeight, _settings.Theme.Roundness,
-            _settings.HideWhenIdle && _settings.ShowNotch);
-        IslandSettingsUI.AdvancedIsOpen = key => _settings.OpenAdvanced.Any(k => Same(k, key));
+            s.CollapsedWidth, s.CollapsedHeight, s.PeekWidth,
+            s.ExpandedWidth, s.ExpandedHeight, s.Theme.Roundness,
+            s.HideWhenIdle && s.ShowNotch,
+            s.Theme.ShowBorder, s.TopOffset, s.Theme.FontFamily);
+        IslandSettingsUI.AdvancedIsOpen = key => s.OpenAdvanced.Any(k => Same(k, key));
         IslandSettingsUI.AdvancedSetOpen = (key, open) =>
         {
-            _settings.OpenAdvanced.RemoveAll(k => Same(k, key));
-            if (open) _settings.OpenAdvanced.Add(key);
-            Save();
+            s.OpenAdvanced.RemoveAll(k => Same(k, key));
+            if (open) s.OpenAdvanced.Add(key);
+            s.Save();
         };
 
         var pages = modules.OfType<IIslandSettingsPage>().ToList();
@@ -85,7 +92,7 @@ public partial class SettingsWindow : Window
 
         if (_updatePage is not null) _aliases[_updatePage.SettingsTitle] = ("一般", AboutSection);
         _aliases["外觀與位置"] = ("外觀", null);
-        _aliases["主題"] = ("外觀", null);
+        _aliases["主題"] = ("外觀", "主題");
         _aliases["即時狀態"] = ("排列與模組", null);
         _aliases["模組"] = ("排列與模組", "模組");
 
@@ -125,7 +132,7 @@ public partial class SettingsWindow : Window
     {
         string? anchor = null;
         if (_aliases.TryGetValue(title, out var alias)) (title, anchor) = alias;
-        var page = _pages.FirstOrDefault(p => p.Title == title) ?? _pages.First(p => p.Title == "一般");
+        var page = _pages.FirstOrDefault(p => Same(p.Title, title)) ?? _pages.First(p => p.Title == "一般");
         var items = Nav.Children.OfType<RadioButton>().ToList();
         var item = items.FirstOrDefault(r => (string)r.Content == page.Title);
         if (item is null)
@@ -137,7 +144,8 @@ public partial class SettingsWindow : Window
         else item.IsChecked = true;
         // 選單在下面看不到時捲過去(視窗剛開時還沒排版,等排完再捲)
         if (item is not null) Dispatcher.BeginInvoke(() => item.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
-        if (anchor is not null) Dispatcher.BeginInvoke(() => ScrollToAnchor(anchor), System.Windows.Threading.DispatcherPriority.Loaded);
+        // 等版面(含預覽的高度)都排好再捲;視窗剛建立還沒顯示時,ContextIdle 會等到顯示之後
+        if (anchor is not null) Dispatcher.BeginInvoke(() => ScrollToAnchor(anchor), System.Windows.Threading.DispatcherPriority.ContextIdle);
     }
 
     private void ScrollToAnchor(string anchor)
@@ -145,6 +153,7 @@ public partial class SettingsWindow : Window
         if (!_anchors.TryGetValue(anchor, out var target) || !target.IsVisible) return;
         try
         {
+            Page.UpdateLayout();
             var y = target.TranslatePoint(new Point(0, 0), Page).Y;
             Scroller.ScrollToVerticalOffset(Math.Max(0, y - 6));
         }
@@ -155,12 +164,32 @@ public partial class SettingsWindow : Window
     {
         var page = _pages.First(p => p.Title == title);
         double offset = Scroller.VerticalOffset;
-        _anchors.Clear();
-        Page.Children.Clear();
+        ReleasePage();
         Page.Children.Add(Heading(title));
         Page.Children.Add(page.Build());
         if (keepScroll) Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
         else Scroller.ScrollToTop();
+    }
+
+    /// <summary>拆掉目前這頁:模組的畫面從頁面拿下來、暫建的模組釋放。</summary>
+    private void ReleasePage()
+    {
+        foreach (var view in _moduleViews)
+            if (view is FrameworkElement { Parent: Panel parent }) parent.Children.Remove(view);
+        _moduleViews.Clear();
+        foreach (var t in _temporary)
+        {
+            try { t.Dispose(); } catch { }
+        }
+        _temporary.Clear();
+        _anchors.Clear();
+        Page.Children.Clear();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ReleasePage();
+        base.OnClosed(e);
     }
 
     /// <summary>可以捲過去的段落標題。</summary>
@@ -171,9 +200,14 @@ public partial class SettingsWindow : Window
         return t;
     }
 
-    private static UIElement SafeBuild(IIslandSettingsPage page)
+    private UIElement SafeBuild(IIslandSettingsPage page)
     {
-        try { return page.CreateSettingsView(); }
+        try
+        {
+            var view = page.CreateSettingsView();
+            _moduleViews.Add(view);
+            return view;
+        }
         catch (Exception ex)
         {
             Log.Write($"設定頁建立失敗 {page.SettingsTitle}:{ex.Message}");
@@ -186,7 +220,7 @@ public partial class SettingsWindow : Window
         module is IIslandSettingsPreview p ? new IslandPreview(p.CreatePreviewStages, module, title) : null;
 
     /// <summary>一個模組一頁:上面預覽,下面模組自己的設定。</summary>
-    private static UIElement ModulePage(IIslandSettingsPage page)
+    private UIElement ModulePage(IIslandSettingsPage page)
     {
         var p = new StackPanel();
         if (PreviewOf(page) is { } preview) p.Children.Add(preview);
@@ -229,16 +263,6 @@ public partial class SettingsWindow : Window
         p.Children.Add(ToggleCard("全螢幕時隱藏", "看影片、玩遊戲、簡報全螢幕時自動隱藏。",
             _settings.HideInFullscreen, on => { _settings.HideInFullscreen = on; Save(); _main.ApplySettingsLive(); }));
 
-        // 關於與更新(原本的「更新」頁)
-        p.Children.Add(Anchor(AboutSection));
-        if (_updatePage is not null)
-        {
-            if (PreviewOf(_updatePage) is { } updatePreview) p.Children.Add(updatePreview);
-            p.Children.Add(SafeBuild(_updatePage));
-        }
-        p.Children.Add(Card("重看導覽", "第一次打開時的三步驟介紹:怎麼叫出島、選天氣城市、挑主題。",
-            IslandSettingsUI.Button("打開導覽", () => Navigate("歡迎"))));
-
         // 進階
         var bundleRow = new StackPanel { Orientation = Orientation.Horizontal };
         var exportAll = new Button { Content = "匯出設定…", Style = (Style)FindResource(IslandTheme.SettingsButton) };
@@ -258,6 +282,17 @@ public partial class SettingsWindow : Window
             ToggleCard("Ctrl+Alt+1…9 切換捷徑", "不用打開島,按 Ctrl+Alt+數字直接切到第幾個捷徑(順序在設定 →「捷徑」調整)。",
                 _settings.NumberHotkeys, on => { _settings.NumberHotkeys = on; Save(); _main.ApplyNumberHotkeys(); }),
             Card("匯出 / 匯入設定", "所有設定、主題、捷徑、待辦、各模組選項存成一個檔案,換電腦時匯入就好。不包含 Shelf 清單和私人日曆網址。匯入後 Island 會重新啟動。", bundleRow)));
+
+        // 關於與更新(原本的「更新」頁)
+        p.Children.Add(Anchor(AboutSection));
+        if (_updatePage is not null)
+        {
+            if (PreviewOf(_updatePage) is { } updatePreview) p.Children.Add(updatePreview);
+            p.Children.Add(SafeBuild(_updatePage));
+        }
+        p.Children.Add(Card("重看導覽", "第一次打開時的三步驟介紹:怎麼叫出島、選天氣城市、挑主題。",
+            IslandSettingsUI.Button("打開導覽", () => Navigate("歡迎"))));
+
         return p;
     }
 
@@ -304,7 +339,7 @@ public partial class SettingsWindow : Window
         }
         p.Children.Add(Card("顯示在哪個螢幕", "選「跟著主螢幕」時,外接螢幕拔掉會自動移到筆電螢幕。", choices, stacked: true));
         p.Children.Add(SliderCard("與螢幕頂端的距離", "", 0, 40, 1, _settings.TopOffset, "px",
-            v => { _settings.TopOffset = v; SaveAndApply(); }));
+            v => { _settings.TopOffset = v; SaveAndApply(); IslandPreview.Refresh(AppearanceOwner); }));
 
         foreach (var e in ThemeMain()) p.Children.Add(e);
 
@@ -484,8 +519,9 @@ public partial class SettingsWindow : Window
         page.Children.Add(list);
         BuildModuleList(list);
 
-        // 進階:外掛
+        // 進階:外掛(有外掛沒載入時,錯誤直接顯示在外面,不藏起來)
         var plugin = new List<UIElement> { Caption("把別人做的模組(整個資料夾)放進外掛資料夾,重新啟動 Island 就會出現在上面。只安裝你信任的外掛:它和 Island 有一樣的權限。") };
+        var problems = new List<UIElement>();
         foreach (var problem in ModuleLoader.Problems)
         {
             var text = new StackPanel();
@@ -493,7 +529,12 @@ public partial class SettingsWindow : Window
             head.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x8A));
             text.Children.Add(head);
             text.Children.Add(new TextBlock { Text = problem.Message, Style = (Style)FindResource(IslandTheme.SettingsCaptionText), TextWrapping = TextWrapping.Wrap });
-            plugin.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = text, Padding = new Thickness(14, 10, 14, 10) });
+            problems.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = text, Padding = new Thickness(14, 10, 14, 10) });
+        }
+        if (problems.Count > 0)
+        {
+            page.Children.Add(Section("有外掛沒有載入"));
+            foreach (var e in problems) page.Children.Add(e);
         }
         var open = new Button { Content = "打開外掛資料夾", Style = (Style)FindResource(IslandTheme.SettingsButton) };
         open.Click += (_, _) =>
@@ -532,12 +573,15 @@ public partial class SettingsWindow : Window
                 {
                     if (host.Visibility == Visibility.Visible)
                     {
-                        host.Child = null;   // Unloaded:停掉動畫、釋放暫時建立的模組
+                        if (host.Tag is IDisposable temp) ReleaseTemporary(temp);
+                        host.Tag = null;
+                        host.Child = null;   // Unloaded:停掉動畫
                         host.Visibility = Visibility.Collapsed;
                         look.Content = "看看";
                         return;
                     }
-                    if (LookPreview(d) is not { } preview) return;
+                    if (LookPreview(d, out var temporary) is not { } preview) return;
+                    host.Tag = temporary;
                     host.Child = preview;
                     host.Visibility = Visibility.Visible;
                     look.Content = "收起";
@@ -586,27 +630,35 @@ public partial class SettingsWindow : Window
     /// <summary>
     /// 「看看」的預覽:模組有載入就用它;沒載入(關掉的)就暫時建一個只拿預覽用,不呼叫 Initialize,收起時釋放。
     /// </summary>
-    private IslandPreview? LookPreview(DiscoveredModule d)
+    private IslandPreview? LookPreview(DiscoveredModule d, out IDisposable? temporary)
     {
+        temporary = null;
         object? instance = _modules.FirstOrDefault(m => Same(m.Id, d.Id));
-        bool temporary = false;
         if (instance is null)
         {
-            try { instance = Activator.CreateInstance(d.ModuleType); temporary = true; }
+            try { instance = Activator.CreateInstance(d.ModuleType); }
             catch (Exception ex)
             {
                 Log.Write($"預覽建立失敗 {d.Id}:{ex.Message}");
                 return null;
             }
+            // 釋放跟著「收起 / 換頁 / 關視窗」走,不綁 Unloaded(拖曳排序時卡片會暫時拿下來又放回去)
+            temporary = instance as IDisposable;
+            if (temporary is not null) _temporary.Add(temporary);
         }
-        if (instance is not IIslandSettingsPreview source) return null;
-        var preview = new IslandPreview(source.CreatePreviewStages, instance, title: null);
-        if (temporary)
-            preview.Unloaded += (_, _) =>
-            {
-                try { (instance as IDisposable)?.Dispose(); } catch { }
-            };
-        return preview;
+        if (instance is not IIslandSettingsPreview source)
+        {
+            if (temporary is not null) ReleaseTemporary(temporary);
+            temporary = null;
+            return null;
+        }
+        return new IslandPreview(source.CreatePreviewStages, instance, title: null);
+    }
+
+    private void ReleaseTemporary(IDisposable temp)
+    {
+        if (!_temporary.Remove(temp)) return;   // 已經釋放過
+        try { temp.Dispose(); } catch { }
     }
 
     /// <summary>「排列與模組」的預覽:照目前的即時狀態順序,中間長條 + 兩側小圓。</summary>

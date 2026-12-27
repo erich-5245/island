@@ -147,6 +147,11 @@ internal sealed class IslandSettings
         ExpandedHeight = Math.Clamp(ExpandedHeight, CollapsedHeight, 800);
         CircleActions ??= [];
         EnabledModules ??= [];
+        OpenAdvanced ??= [];
+        LiveOrder ??= [];
+        LiveHidden ??= [];
+        Modules ??= [];
+        DisabledModules ??= [];
         Theme ??= new ThemeSettings();
         Theme.Normalize();
         CustomThemes ??= [];

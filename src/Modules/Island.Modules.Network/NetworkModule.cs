@@ -169,19 +169,21 @@ public sealed class NetworkModule : IslandModuleBase, IIslandActivity, IIslandCo
         {
             stages.Add(new()
             {
-                Shape = PreviewShape.Peek,
+                Shape = PreviewShape.Peek, Seconds = 1.8,
                 Center = () => IslandPreview.Row(8, IslandPreview.Glyph(NetGlyphs.For(NetIcon.Offline), 14, Color.FromRgb(0xFF, 0x45, 0x3A)), IslandPreview.Text("網路已中斷", 13)),
                 Caption = "網路斷線超過 5 秒,島上會提示",
             });
             stages.Add(new()
             {
-                Shape = PreviewShape.Peek,
+                Shape = PreviewShape.Peek, Seconds = 1.8,
                 Center = () => IslandPreview.Line(NetGlyphs.For(NetIcon.Wifi), "已恢復連線", "Home Wi-Fi"),
                 Caption = "恢復連線時也說一聲",
             });
         }
         if (_options.SwitchAlerts)
-            stages.Add(new() { Shape = PreviewShape.Peek, Center = () => IslandPreview.Line(NetGlyphs.For(NetIcon.Wifi), "已切換到", "Cafe Wi-Fi"), Caption = "換到另一個 Wi-Fi 或有線網路時提示" });
+            stages.Add(new() { Shape = PreviewShape.Peek, Seconds = 1.8, Center = () => IslandPreview.Line(NetGlyphs.For(NetIcon.Wifi), "已切換到", "Cafe Wi-Fi"), Caption = "換到另一個 Wi-Fi 或有線網路時提示" });
+        if (_options.VpnAlerts)
+            stages.Add(new() { Shape = PreviewShape.Peek, Seconds = 1.8, Center = () => IslandPreview.Line(NetGlyphs.For(NetIcon.Wifi), "VPN 已連線", "Work VPN"), Caption = "VPN 連上或中斷時提示" });
         if (stages.Count == 1)
             stages.Add(new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Caption = "提示都關掉了,網路有變化時島不會出聲" });
         else

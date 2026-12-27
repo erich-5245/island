@@ -316,7 +316,7 @@ internal sealed class UpdateRow : StackPanel
         icon.SetResourceReference(TextBlock.ForegroundProperty, IslandTheme.Accent);
         Children.Add(icon);
         Children.Add(_text);
-        Children.Add(new TextBlock { Text = " · 設定 →「更新」", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)), VerticalAlignment = VerticalAlignment.Center });
+        Children.Add(new TextBlock { Text = " · 設定 →「一般」", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A)), VerticalAlignment = VerticalAlignment.Center });
         Update();
     }
 
