@@ -16,7 +16,7 @@ namespace Island.Modules.Network;
 /// 完全事件驅動(Windows 的網路狀態變更通知 + 網路介面位址變更),不輪詢。
 /// 為了不要一閃一閃:變更後等 2 秒再判斷;斷線要持續 5 秒才算數;電腦睡醒後 30 秒內只記錄不提示。
 /// </summary>
-public sealed class NetworkModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage
+public sealed class NetworkModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ConfirmOffline = TimeSpan.FromSeconds(5);
@@ -146,13 +146,47 @@ public sealed class NetworkModule : IslandModuleBase, IIslandActivity, IIslandCo
         _status = IslandSettingsUI.Caption(Describe(Current));
         p.Children.Add(IslandSettingsUI.Card("目前的網路", null, _status, stacked: true));
         p.Children.Add(IslandSettingsUI.ToggleCard("斷線與恢復連線", "網路中斷(持續 5 秒以上)、恢復連線、連上但沒有網際網路時提示。",
-            _options.ConnectionAlerts, on => { _options.ConnectionAlerts = on; IslandJson.Save(_file, _options); }));
-        p.Children.Add(IslandSettingsUI.ToggleCard("切換網路", "換到另一個 Wi-Fi 或改用有線網路時提示。",
-            _options.SwitchAlerts, on => { _options.SwitchAlerts = on; IslandJson.Save(_file, _options); }));
-        p.Children.Add(IslandSettingsUI.ToggleCard("VPN", "VPN 連上或中斷時提示(依網路介面的名稱判斷,常見的 VPN 都認得)。",
-            _options.VpnAlerts, on => { _options.VpnAlerts = on; IslandJson.Save(_file, _options); }));
-        p.Children.Add(IslandSettingsUI.Caption("電腦剛睡醒的 30 秒內不會提示,避免網路重新連線時一直跳出來。"));
+            _options.ConnectionAlerts, on => { _options.ConnectionAlerts = on; SaveOptions(); }));
+        p.Children.Add(IslandSettingsUI.Advanced("network",
+            IslandSettingsUI.ToggleCard("切換網路", "換到另一個 Wi-Fi 或改用有線網路時提示。",
+                _options.SwitchAlerts, on => { _options.SwitchAlerts = on; SaveOptions(); }),
+            IslandSettingsUI.ToggleCard("VPN", "VPN 連上或中斷時提示(依網路介面的名稱判斷,常見的 VPN 都認得)。",
+                _options.VpnAlerts, on => { _options.VpnAlerts = on; SaveOptions(); }),
+            IslandSettingsUI.Caption("電腦剛睡醒的 30 秒內不會提示,避免網路重新連線時一直跳出來。")));
         return p;
+    }
+
+    private void SaveOptions()
+    {
+        IslandJson.Save(_file, _options);
+        IslandPreview.Invalidate(this);
+    }
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        var stages = new List<PreviewStage> { new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Seconds = 1.4 } };
+        if (_options.ConnectionAlerts)
+        {
+            stages.Add(new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph(NetGlyphs.For(NetIcon.Offline), 14, Color.FromRgb(0xFF, 0x45, 0x3A)), IslandPreview.Text("網路已中斷", 13)),
+                Caption = "網路斷線超過 5 秒,島上會提示",
+            });
+            stages.Add(new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Line(NetGlyphs.For(NetIcon.Wifi), "已恢復連線", "Home Wi-Fi"),
+                Caption = "恢復連線時也說一聲",
+            });
+        }
+        if (_options.SwitchAlerts)
+            stages.Add(new() { Shape = PreviewShape.Peek, Center = () => IslandPreview.Line(NetGlyphs.For(NetIcon.Wifi), "已切換到", "Cafe Wi-Fi"), Caption = "換到另一個 Wi-Fi 或有線網路時提示" });
+        if (stages.Count == 1)
+            stages.Add(new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Caption = "提示都關掉了,網路有變化時島不會出聲" });
+        else
+            stages.Add(new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Caption = "提示約 3 秒後自動收回" });
+        return stages;
     }
 
     private static string Describe(NetSnapshot s)

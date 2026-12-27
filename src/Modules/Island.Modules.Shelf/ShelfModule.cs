@@ -15,7 +15,7 @@ namespace Island.Modules.Shelf;
 /// 閒置時不做任何事:沒有計時器;展開時才檢查檔案是否還存在。
 /// 截圖(Win+Shift+S 自動存檔)會自動放進 Shelf,膠囊跳出提示(modules\shelf\options.json 可關閉)。
 /// </summary>
-public sealed class ShelfModule : IslandModuleBase, IIslandDropTarget, IIslandExpandAware, IIslandCompact, IIslandActivity, IIslandSettingsPage
+public sealed class ShelfModule : IslandModuleBase, IIslandDropTarget, IIslandExpandAware, IIslandCompact, IIslandActivity, IIslandSettingsPage, IIslandSettingsPreview
 {
     private string _storeFile = "";
     private ShelfView? _view;
@@ -63,6 +63,30 @@ public sealed class ShelfModule : IslandModuleBase, IIslandDropTarget, IIslandEx
     // ── 設定頁 ──
     public string SettingsTitle => "Shelf";
 
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        bool shots = _options.CaptureScreenshots;
+        return
+        [
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE896", 14, accent: true), IslandPreview.Text("放到這裡暫存", 13)),
+                Caption = "把檔案、文字、網址拖到島上,島變成放置區",
+                Seconds = 2.2,
+            },
+            new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () => IslandPreview.Panel("Shelf", IslandPreview.Column(6,
+                    IslandPreview.Line("\uE8A5", "報告.pdf", "剛放進來"),
+                    IslandPreview.Line("\uE71B", "example.com"),
+                    shots ? IslandPreview.Line("\uE722", "螢幕擷取畫面", "自動加入") : IslandPreview.Line("\uE8C8", "一段文字")), "時間", "Shelf"),
+                Caption = shots ? "要用時再從 Shelf 拖出去;截圖也會自動放進來" : "要用時再從 Shelf 拖出去,例如拖到網站的上傳區",
+            },
+        ];
+    }
+
     public FrameworkElement CreateSettingsView()
     {
         var card = new System.Windows.Controls.Border();
@@ -83,8 +107,8 @@ public sealed class ShelfModule : IslandModuleBase, IIslandDropTarget, IIslandEx
         grid.Children.Add(text);
         var toggle = new System.Windows.Controls.CheckBox { IsChecked = _options.CaptureScreenshots, Margin = new Thickness(16, 0, 0, 0) };
         toggle.SetResourceReference(StyleProperty, IslandTheme.SettingsToggle);
-        toggle.Checked += (_, _) => SetCapture(true);
-        toggle.Unchecked += (_, _) => SetCapture(false);
+        toggle.Checked += (_, _) => { SetCapture(true); IslandPreview.Invalidate(this); };
+        toggle.Unchecked += (_, _) => { SetCapture(false); IslandPreview.Invalidate(this); };
         System.Windows.Controls.Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
         card.Child = grid;

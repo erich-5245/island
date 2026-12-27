@@ -14,7 +14,7 @@ namespace Island.Modules.Bluetooth;
 /// 連線狀態是事件驅動(系統的 DeviceWatcher);電量只在連上後 4 秒、20 秒讀,之後每 10 分鐘讀一次,沒有裝置連著時完全不讀。
 /// 電量要裝置本身有回報給 Windows(大部分藍牙耳機有,喇叭不一定)。
 /// </summary>
-public sealed class BluetoothModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage
+public sealed class BluetoothModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     private static readonly TimeSpan AnnounceFor = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan[] FirstReads = [TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(20)];
@@ -182,15 +182,16 @@ public sealed class BluetoothModule : IslandModuleBase, IIslandActivity, IIsland
         RefreshList();
 
         p.Children.Add(IslandSettingsUI.ToggleCard("連線 / 中斷提示", "耳機連上時顯示名稱和電量,斷開時也提示一下。", _options.ConnectionAlerts, on => Save(() => _options.ConnectionAlerts = on)));
-        p.Children.Add(IslandSettingsUI.ToggleCard("低電量提示", $"電量降到 {LowBattery}% 以下時提示一次。", _options.LowBatteryAlerts, on => Save(() => _options.LowBatteryAlerts = on)));
-        p.Children.Add(IslandSettingsUI.ToggleCard("低電量時顯示小圓", "電量低的期間島上一直有一個電池小圓。", _options.LowBatteryCircle, on => Save(() => _options.LowBatteryCircle = on)));
-        p.Children.Add(IslandSettingsUI.ToggleCard("包含其他藍牙裝置", "預設只管耳機和喇叭;打開後滑鼠、鍵盤、手把等也會提示。", _options.AllDevices, on => Save(() =>
-        {
-            _options.AllDevices = on;
-            UpdatePolling();
-            _ = RefreshBatteries(announceLow: false);
-        })));
-        p.Children.Add(IslandSettingsUI.Caption("電量要裝置本身有回報給 Windows 才看得到(大部分藍牙耳機有,喇叭和部分裝置沒有)。"));
+        p.Children.Add(IslandSettingsUI.Advanced("bluetooth",
+            IslandSettingsUI.ToggleCard("低電量提示", $"電量降到 {LowBattery}% 以下時提示一次。", _options.LowBatteryAlerts, on => Save(() => _options.LowBatteryAlerts = on)),
+            IslandSettingsUI.ToggleCard("低電量時顯示小圓", "電量低的期間島上一直有一個電池小圓。", _options.LowBatteryCircle, on => Save(() => _options.LowBatteryCircle = on)),
+            IslandSettingsUI.ToggleCard("包含其他藍牙裝置", "預設只管耳機和喇叭;打開後滑鼠、鍵盤、手把等也會提示。", _options.AllDevices, on => Save(() =>
+            {
+                _options.AllDevices = on;
+                UpdatePolling();
+                _ = RefreshBatteries(announceLow: false);
+            })),
+            IslandSettingsUI.Caption("電量要裝置本身有回報給 Windows 才看得到(大部分藍牙耳機有,喇叭和部分裝置沒有)。")));
         return p;
     }
 
@@ -199,6 +200,37 @@ public sealed class BluetoothModule : IslandModuleBase, IIslandActivity, IIsland
         change();
         IslandJson.Save(_file, _options);
         Changed();
+        IslandPreview.Invalidate(this);
+    }
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        var stages = new List<PreviewStage>
+        {
+            new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Seconds = 1.4 },
+        };
+        if (_options.ConnectionAlerts)
+            stages.Add(new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Line(BtGlyphs.Headphones, "耳機 已連線", "電量 80%"),
+                Caption = "耳機連上時,島上顯示名稱和電量",
+            });
+        if (_options.LowBatteryAlerts)
+            stages.Add(new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph(BtGlyphs.BatteryLow, 14, Color.FromRgb(0xFF, 0x9F, 0x0A)), IslandPreview.Text("耳機 電量低", 13), IslandPreview.Text("15%", 12, dim: true)),
+                Caption = $"電量降到 {LowBattery}% 以下時提示一次",
+            });
+        stages.Add(new()
+        {
+            Shape = PreviewShape.Capsule,
+            Center = () => IslandPreview.Text("14:30", 13, bold: true),
+            Right = _options.LowBatteryCircle ? () => IslandPreview.Glyph(BtGlyphs.BatteryLow, 13, Color.FromRgb(0xFF, 0x9F, 0x0A)) : null,
+            Caption = _options.LowBatteryCircle ? "電量低的期間,旁邊一直有一個電池小圓" : "提示完就收回去,不留小圓",
+        });
+        return stages;
     }
 
     private void RefreshList()

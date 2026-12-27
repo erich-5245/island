@@ -20,7 +20,27 @@ public partial class SettingsWindow : Window
     private readonly IslandSettings _settings;
     private readonly MainWindow _main;
     private readonly IReadOnlyList<IIslandModule> _modules;
-    private readonly List<(string Title, Func<UIElement> Build)> _pages = [];
+    /// <summary>左邊選單的一項。Group = 上面的灰色小標題;InNav = false 的頁面(歡迎)只能用 Navigate 打開。</summary>
+    private sealed record PageDef(string Group, string Title, Func<UIElement> Build, bool InNav = true);
+
+    private readonly List<PageDef> _pages = [];
+    /// <summary>舊的頁名 → 新的頁 + 要捲到的那一段(例如「藍牙」→「裝置與提示」的藍牙段)。</summary>
+    private readonly Dictionary<string, (string Page, string? Anchor)> _aliases = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>目前這頁可以捲過去的段落(段落名 → 元件)。</summary>
+    private readonly Dictionary<string, FrameworkElement> _anchors = [];
+    private readonly IIslandSettingsPage? _updatePage;
+
+    // 頁面預覽的 owner:設定改了用 IslandPreview.Invalidate / Refresh 通知
+    internal readonly object GeneralOwner = new();
+    internal readonly object AppearanceOwner = new();
+    internal readonly object ArrangeOwner = new();
+
+    /// <summary>「功能」組固定的順序(模組代號)。</summary>
+    private static readonly string[] FeatureOrder = ["media", "clock", "timer", "reminder", "calendar", "weather", "links", "shelf", "notify"];
+    /// <summary>合併成「裝置與提示」的模組。</summary>
+    private static readonly string[] DeviceOrder = ["bluetooth", "network", "mic", "downloads"];
+    private const string DevicesTitle = "裝置與提示";
+    private const string AboutSection = "關於與更新";
 
     internal SettingsWindow(IslandSettings settings, MainWindow main, IReadOnlyList<IIslandModule> modules, string? startPage = null)
     {
@@ -29,21 +49,62 @@ public partial class SettingsWindow : Window
         _modules = modules;
         InitializeComponent();
 
-        _pages.Add(("歡迎", BuildWelcome));
-        _pages.Add(("一般", BuildGeneral));
-        _pages.Add(("外觀與位置", BuildDisplay));
-        _pages.Add(("主題", BuildTheme));
-        _pages.Add(("即時狀態", BuildLive));
-        _pages.Add(("模組", BuildModules));
-        foreach (var m in modules.OfType<IIslandSettingsPage>())
+        // 預覽用目前的島尺寸;「進階」的展開狀態存進設定檔
+        IslandPreview.Metrics = () => new IslandPreviewMetrics(
+            _settings.CollapsedWidth, _settings.CollapsedHeight, _settings.PeekWidth,
+            _settings.ExpandedWidth, _settings.ExpandedHeight, _settings.Theme.Roundness,
+            _settings.HideWhenIdle && _settings.ShowNotch);
+        IslandSettingsUI.AdvancedIsOpen = key => _settings.OpenAdvanced.Any(k => Same(k, key));
+        IslandSettingsUI.AdvancedSetOpen = (key, open) =>
         {
-            var page = m;
-            _pages.Add((page.SettingsTitle, () => SafeBuild(page)));
-        }
+            _settings.OpenAdvanced.RemoveAll(k => Same(k, key));
+            if (open) _settings.OpenAdvanced.Add(key);
+            Save();
+        };
 
-        foreach (var (title, _) in _pages)
+        var pages = modules.OfType<IIslandSettingsPage>().ToList();
+        IIslandSettingsPage? ById(string id) => pages.FirstOrDefault(p => p is IIslandModule m && Same(m.Id, id));
+        bool Known(IIslandSettingsPage p) => p is IIslandModule m && (FeatureOrder.Any(x => Same(x, m.Id)) || DeviceOrder.Any(x => Same(x, m.Id)) || Same(m.Id, "update"));
+
+        _updatePage = ById("update");
+
+        _pages.Add(new("Island", "一般", BuildGeneral));
+        _pages.Add(new("Island", "外觀", BuildAppearance));
+        _pages.Add(new("Island", "排列與模組", BuildArrange));
+        _pages.Add(new("", "歡迎", BuildWelcome, InNav: false));
+        foreach (var id in FeatureOrder)
+            if (ById(id) is { } page) _pages.Add(new("功能", page.SettingsTitle, () => ModulePage(page)));
+        var devices = DeviceOrder.Select(ById).OfType<IIslandSettingsPage>().ToList();
+        if (devices.Count > 0)
         {
-            var item = new RadioButton { Content = title, GroupName = "Nav", Style = (Style)FindResource("Settings.NavItem") };
+            _pages.Add(new("其他", DevicesTitle, () => DevicesPage(devices)));
+            foreach (var d in devices) _aliases[d.SettingsTitle] = (DevicesTitle, d.SettingsTitle);
+        }
+        foreach (var page in pages.Where(p => !Known(p)))   // 外掛或之後新增、還沒分組的模組
+            if (_pages.All(x => x.Title != page.SettingsTitle)) _pages.Add(new("其他", page.SettingsTitle, () => ModulePage(page)));
+
+        if (_updatePage is not null) _aliases[_updatePage.SettingsTitle] = ("一般", AboutSection);
+        _aliases["外觀與位置"] = ("外觀", null);
+        _aliases["主題"] = ("外觀", null);
+        _aliases["即時狀態"] = ("排列與模組", null);
+        _aliases["模組"] = ("排列與模組", "模組");
+
+        string? group = null;
+        foreach (var page in _pages.Where(p => p.InNav))
+        {
+            if (page.Group != group)
+            {
+                group = page.Group;
+                Nav.Children.Add(new TextBlock
+                {
+                    Text = group,
+                    FontSize = 11.5,
+                    Foreground = (Brush)FindResource("Settings.Secondary"),
+                    Margin = new Thickness(12, Nav.Children.Count > 1 ? 14 : 0, 0, 4),
+                });
+            }
+            var item = new RadioButton { Content = page.Title, GroupName = "Nav", Style = (Style)FindResource("Settings.NavItem") };
+            var title = page.Title;
             item.Checked += (_, _) => Show(title);
             Nav.Children.Add(item);
         }
@@ -59,24 +120,55 @@ public partial class SettingsWindow : Window
         DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
     }
 
-    /// <summary>切到某一頁(左邊的選單也跟著選起來)。</summary>
+    /// <summary>切到某一頁(左邊的選單也跟著選起來)。舊的頁名(「藍牙」「主題」…)會轉到合併後的新頁,並捲到那一段。</summary>
     internal void Navigate(string title)
     {
-        var item = Nav.Children.OfType<RadioButton>().FirstOrDefault(r => (string)r.Content == title)
-                   ?? Nav.Children.OfType<RadioButton>().First(r => (string)r.Content == "一般");
-        if (item.IsChecked == true) Show((string)item.Content);
+        string? anchor = null;
+        if (_aliases.TryGetValue(title, out var alias)) (title, anchor) = alias;
+        var page = _pages.FirstOrDefault(p => p.Title == title) ?? _pages.First(p => p.Title == "一般");
+        var items = Nav.Children.OfType<RadioButton>().ToList();
+        var item = items.FirstOrDefault(r => (string)r.Content == page.Title);
+        if (item is null)
+        {
+            foreach (var r in items) r.IsChecked = false;   // 歡迎頁不在選單上
+            Show(page.Title);
+        }
+        else if (item.IsChecked == true) Show(page.Title);
         else item.IsChecked = true;
         // 選單在下面看不到時捲過去(視窗剛開時還沒排版,等排完再捲)
-        Dispatcher.BeginInvoke(() => item.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (item is not null) Dispatcher.BeginInvoke(() => item.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (anchor is not null) Dispatcher.BeginInvoke(() => ScrollToAnchor(anchor), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    private void Show(string title)
+    private void ScrollToAnchor(string anchor)
+    {
+        if (!_anchors.TryGetValue(anchor, out var target) || !target.IsVisible) return;
+        try
+        {
+            var y = target.TranslatePoint(new Point(0, 0), Page).Y;
+            Scroller.ScrollToVerticalOffset(Math.Max(0, y - 6));
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private void Show(string title, bool keepScroll = false)
     {
         var page = _pages.First(p => p.Title == title);
+        double offset = Scroller.VerticalOffset;
+        _anchors.Clear();
         Page.Children.Clear();
         Page.Children.Add(Heading(title));
         Page.Children.Add(page.Build());
-        Scroller.ScrollToTop();
+        if (keepScroll) Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
+        else Scroller.ScrollToTop();
+    }
+
+    /// <summary>可以捲過去的段落標題。</summary>
+    private TextBlock Anchor(string name, string? text = null)
+    {
+        var t = Section(text ?? name);
+        _anchors[name] = t;
+        return t;
     }
 
     private static UIElement SafeBuild(IIslandSettingsPage page)
@@ -89,30 +181,65 @@ public partial class SettingsWindow : Window
         }
     }
 
+    /// <summary>模組的預覽(模組有做的話)。</summary>
+    private static IslandPreview? PreviewOf(object module, string? title = "預覽") =>
+        module is IIslandSettingsPreview p ? new IslandPreview(p.CreatePreviewStages, module, title) : null;
+
+    /// <summary>一個模組一頁:上面預覽,下面模組自己的設定。</summary>
+    private static UIElement ModulePage(IIslandSettingsPage page)
+    {
+        var p = new StackPanel();
+        if (PreviewOf(page) is { } preview) p.Children.Add(preview);
+        p.Children.Add(SafeBuild(page));
+        return p;
+    }
+
+    /// <summary>「裝置與提示」:幾個模組疊在一頁,每段有小標題、自己的預覽。</summary>
+    private UIElement DevicesPage(IReadOnlyList<IIslandSettingsPage> pages)
+    {
+        var p = new StackPanel();
+        p.Children.Add(Caption("設定一次就很少再動的提示,集中在這一頁。"));
+        foreach (var page in pages)
+        {
+            var head = Anchor(page.SettingsTitle);
+            head.FontSize = 15;
+            head.Foreground = Brushes.White;
+            head.Margin = new Thickness(2, 22, 0, 10);
+            p.Children.Add(head);
+            if (PreviewOf(page) is { } preview) p.Children.Add(preview);
+            p.Children.Add(SafeBuild(page));
+        }
+        return p;
+    }
+
     // ── 一般 ────────────────────────────────────────────
 
     private UIElement BuildGeneral()
     {
         var p = new StackPanel();
+        p.Children.Add(new IslandPreview(GeneralStages, GeneralOwner));
         p.Children.Add(ToggleCard("開機時啟動", "登入 Windows 後自動執行(不需要系統管理員權限)。",
             AutoStart.IsEnabled, on =>
             {
                 try { AutoStart.Set(on); } catch (Exception ex) { Log.Write($"設定開機自動啟動失敗:{ex.Message}"); }
             }));
         p.Children.Add(ToggleCard("閒置時隱藏", "平常完全隱藏,滑鼠移到螢幕上緣中間才出現。關閉後平常顯示只有時間的小膠囊。",
-            _settings.HideWhenIdle, on => { _settings.HideWhenIdle = on; Save(); _main.ApplySettingsLive(); }));
-        p.Children.Add(ToggleCard("隱藏時顯示小瀏海", "島隱藏時,螢幕上緣中間留一小段黑色的瀏海,提醒滑鼠往哪裡推。",
-            _settings.ShowNotch, on => { _settings.ShowNotch = on; Save(); _main.ApplySettingsLive(); }));
-        p.Children.Add(TaskbarCard());
+            _settings.HideWhenIdle, on => { _settings.HideWhenIdle = on; Save(); _main.ApplySettingsLive(); IslandPreview.Invalidate(GeneralOwner); }));
+        p.Children.Add(HotkeyCard());
         p.Children.Add(ToggleCard("全螢幕時隱藏", "看影片、玩遊戲、簡報全螢幕時自動隱藏。",
             _settings.HideInFullscreen, on => { _settings.HideInFullscreen = on; Save(); _main.ApplySettingsLive(); }));
-        p.Children.Add(ToggleCard("切歌時顯示", "換歌時膠囊出現約 3 秒,顯示封面和歌名。",
-            _settings.AnnounceActivity, on => { _settings.AnnounceActivity = on; Save(); }));
-        p.Children.Add(ToggleCard("音量亮度提示", "調音量或亮度時顯示長條。",
-            _settings.ShowOsd, on => { _settings.ShowOsd = on; Save(); }));
-        p.Children.Add(HotkeyCard());
 
-        p.Children.Add(Section("備份與搬家"));
+        // 關於與更新(原本的「更新」頁)
+        p.Children.Add(Anchor(AboutSection));
+        if (_updatePage is not null)
+        {
+            if (PreviewOf(_updatePage) is { } updatePreview) p.Children.Add(updatePreview);
+            p.Children.Add(SafeBuild(_updatePage));
+        }
+        p.Children.Add(Card("重看導覽", "第一次打開時的三步驟介紹:怎麼叫出島、選天氣城市、挑主題。",
+            IslandSettingsUI.Button("打開導覽", () => Navigate("歡迎"))));
+
+        // 進階
         var bundleRow = new StackPanel { Orientation = Orientation.Horizontal };
         var exportAll = new Button { Content = "匯出設定…", Style = (Style)FindResource(IslandTheme.SettingsButton) };
         exportAll.Click += (_, _) => ExportSettings();
@@ -120,17 +247,50 @@ public partial class SettingsWindow : Window
         importAll.Click += (_, _) => ImportSettings();
         bundleRow.Children.Add(exportAll);
         bundleRow.Children.Add(importAll);
-        p.Children.Add(Card("匯出 / 匯入設定", "所有設定、主題、捷徑、待辦、各模組選項存成一個檔案,換電腦時匯入就好。不包含 Shelf 清單和私人日曆網址。匯入後 Island 會重新啟動。", bundleRow, stacked: false));
-        p.Children.Add(ToggleCard("Ctrl+Alt+1…9 切換捷徑", "不用打開島,按 Ctrl+Alt+數字直接切到第幾個捷徑(順序在設定 →「捷徑」調整)。",
-            _settings.NumberHotkeys, on => { _settings.NumberHotkeys = on; Save(); _main.ApplyNumberHotkeys(); }));
+        p.Children.Add(IslandSettingsUI.Advanced("general",
+            ToggleCard("隱藏時顯示小瀏海", "島隱藏時,螢幕上緣中間留一小段黑色的瀏海,提醒滑鼠往哪裡推。",
+                _settings.ShowNotch, on => { _settings.ShowNotch = on; Save(); _main.ApplySettingsLive(); IslandPreview.Invalidate(GeneralOwner); }),
+            TaskbarCard(),
+            ToggleCard("切歌時顯示", "換歌時膠囊出現約 3 秒,顯示封面和歌名。",
+                _settings.AnnounceActivity, on => { _settings.AnnounceActivity = on; Save(); }),
+            ToggleCard("音量亮度提示", "調音量或亮度時顯示長條。",
+                _settings.ShowOsd, on => { _settings.ShowOsd = on; Save(); }),
+            ToggleCard("Ctrl+Alt+1…9 切換捷徑", "不用打開島,按 Ctrl+Alt+數字直接切到第幾個捷徑(順序在設定 →「捷徑」調整)。",
+                _settings.NumberHotkeys, on => { _settings.NumberHotkeys = on; Save(); _main.ApplyNumberHotkeys(); }),
+            Card("匯出 / 匯入設定", "所有設定、主題、捷徑、待辦、各模組選項存成一個檔案,換電腦時匯入就好。不包含 Shelf 清單和私人日曆網址。匯入後 Island 會重新啟動。", bundleRow)));
         return p;
     }
 
-    // ── 外觀與位置 ──────────────────────────────────────
+    /// <summary>「一般」的預覽:平常的樣子 → 滑鼠推上去 → 點一下展開。</summary>
+    private IReadOnlyList<PreviewStage> GeneralStages()
+    {
+        var stages = new List<PreviewStage>();
+        if (_settings.HideWhenIdle)
+            stages.Add(new() { Shape = PreviewShape.Hidden, Caption = _settings.ShowNotch ? "平常藏起來,上緣只留一小段瀏海" : "平常完全藏起來,不擋畫面", Seconds = 2 });
+        else
+            stages.Add(new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Caption = "平常是只有時間的小膠囊", Seconds = 2 });
+        stages.Add(new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(10, IslandPreview.Text("12月28日 週一", 12.5, dim: true), IslandPreview.Text("14:30", 13, bold: true)),
+            Caption = "滑鼠推到螢幕上緣中間,島就滑下來",
+            Seconds = 2.2,
+        });
+        stages.Add(new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("時間", IslandPreview.Column(2, IslandPreview.Text("14:30", 34, bold: true), IslandPreview.Text("12月28日 週一", 13, dim: true)), "時間", "天氣", "播放", "Shelf"),
+            Caption = "點一下固定展開,點別的地方就收起來",
+        });
+        return stages;
+    }
 
-    private UIElement BuildDisplay()
+    // ── 外觀 ────────────────────────────────────────────
+
+    private UIElement BuildAppearance()
     {
         var p = new StackPanel();
+        p.Children.Add(new IslandPreview(AppearanceStages, AppearanceOwner));
 
         // 螢幕
         var choices = new StackPanel();
@@ -143,25 +303,37 @@ public partial class SettingsWindow : Window
             AddChoice(choices, label, m.DeviceName);
         }
         p.Children.Add(Card("顯示在哪個螢幕", "選「跟著主螢幕」時,外接螢幕拔掉會自動移到筆電螢幕。", choices, stacked: true));
-
-        p.Children.Add(Section("大小(拖動時立即套用)"));
         p.Children.Add(SliderCard("與螢幕頂端的距離", "", 0, 40, 1, _settings.TopOffset, "px",
             v => { _settings.TopOffset = v; SaveAndApply(); }));
-        p.Children.Add(SliderCard("平常的膠囊寬度", "閒置時(不隱藏)只有時間的膠囊。", 120, 320, 10, _settings.CollapsedWidth, "",
-            v => { _settings.CollapsedWidth = v; SaveAndApply(); }));
-        p.Children.Add(SliderCard("膠囊高度", "", 28, 48, 1, _settings.CollapsedHeight, "",
-            v => { _settings.CollapsedHeight = v; SaveAndApply(); }));
-        p.Children.Add(SliderCard("滑鼠移過去時的寬度", "一排字(或音樂、計時)的長條。", 240, 480, 10, _settings.PeekWidth, "",
-            v => { _settings.PeekWidth = v; SaveAndApply(); }));
-        p.Children.Add(SliderCard("展開寬度", "", 320, 600, 10, _settings.ExpandedWidth, "",
-            v => { _settings.ExpandedWidth = v; SaveAndApply(); }));
-        p.Children.Add(SliderCard("展開高度", "", 150, 320, 5, _settings.ExpandedHeight, "",
-            v => { _settings.ExpandedHeight = v; SaveAndApply(); }));
 
-        p.Children.Add(Section("進階"));
-        p.Children.Add(ToggleCard("軟體算圖", "省記憶體(約少一半)。如果動畫不夠順可以關掉改用 GPU。重新啟動後套用。",
+        foreach (var e in ThemeMain()) p.Children.Add(e);
+
+        var advanced = new List<UIElement>
+        {
+            Section("大小(拖動時立即套用)"),
+            SliderCard("平常的膠囊寬度", "閒置時(不隱藏)只有時間的膠囊。", 120, 320, 10, _settings.CollapsedWidth, "",
+                v => { _settings.CollapsedWidth = v; SizeChanged(); }),
+            SliderCard("膠囊高度", "", 28, 48, 1, _settings.CollapsedHeight, "",
+                v => { _settings.CollapsedHeight = v; SizeChanged(); }),
+            SliderCard("滑鼠移過去時的寬度", "一排字(或音樂、計時)的長條。", 240, 480, 10, _settings.PeekWidth, "",
+                v => { _settings.PeekWidth = v; SizeChanged(); }),
+            SliderCard("展開寬度", "", 320, 600, 10, _settings.ExpandedWidth, "",
+                v => { _settings.ExpandedWidth = v; SizeChanged(); }),
+            SliderCard("展開高度", "", 150, 320, 5, _settings.ExpandedHeight, "",
+                v => { _settings.ExpandedHeight = v; SizeChanged(); }),
+        };
+        advanced.AddRange(ThemeAdvanced());
+        advanced.Add(Section("效能"));
+        advanced.Add(ToggleCard("軟體算圖", "省記憶體(約少一半)。如果動畫不夠順可以關掉改用 GPU。重新啟動後套用。",
             _settings.SoftwareRendering, on => { _settings.SoftwareRendering = on; Save(); NeedRestart(); }));
+        p.Children.Add(IslandSettingsUI.Advanced("appearance", [.. advanced]));
         return p;
+
+        void SizeChanged()
+        {
+            SaveAndApply();
+            IslandPreview.Refresh(AppearanceOwner);
+        }
 
         void AddChoice(StackPanel panel, string label, string value)
         {
@@ -182,14 +354,41 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // ── 即時狀態 ────────────────────────────────────────
+    /// <summary>「外觀」的預覽:島的三種大小,跟著滑桿和主題即時變。</summary>
+    private static IReadOnlyList<PreviewStage> AppearanceStages() =>
+    [
+        new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Caption = "平常的膠囊", Seconds = 1.8 },
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(8, IslandPreview.Art(20, Color.FromRgb(0x6A, 0x5A, 0xCD), Color.FromRgb(0xE0, 0x7A, 0x9A)), IslandPreview.Text("Sample Song", 13), IslandPreview.Bars()),
+            Right = () => IslandPreview.Glyph("\uE916", 13, accent: true),
+            Caption = "滑鼠移過去時變長的一排,旁邊是小圓",
+            Seconds = 2,
+        },
+        new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("播放", IslandPreview.Row(12,
+                IslandPreview.Art(64, Color.FromRgb(0x6A, 0x5A, 0xCD), Color.FromRgb(0xE0, 0x7A, 0x9A)),
+                IslandPreview.Column(6, IslandPreview.Text("Sample Song", 15, bold: true), IslandPreview.Text("Island", 12, dim: true), IslandPreview.Progress(0.4, 150))), "時間", "播放", "Shelf"),
+            Caption = "點一下展開的面板;顏色、圓角、大小改了這裡馬上跟著變",
+        },
+    ];
 
-    private UIElement BuildLive()
+    // ── 排列與模組 ──────────────────────────────────────
+
+    private UIElement BuildArrange()
     {
-        var p = new StackPanel();
-        p.Children.Add(Caption("滑鼠移到島上時,排最前面而且正在進行的(例如正在播放)會放在中間長條,其他有東西可看的依序放進兩側小圓(最多兩個)。按住一列上下拖曳就能調整順序。"));
-        p.Children.Add(new Border { Height = 10 });
+        var page = new StackPanel();
+        page.Children.Add(new IslandPreview(ArrangeStages, ArrangeOwner));
 
+        // 即時狀態的順序
+        page.Children.Add(Anchor("即時狀態"));
+        page.Children.Add(Caption("滑鼠移到島上時,排最前面而且正在進行的(例如正在播放)會放在中間長條,其他有東西可看的依序放進兩側小圓(最多兩個)。按住一列上下拖曳就能調整順序。"));
+        page.Children.Add(new Border { Height = 10 });
+        var live = new StackPanel();
+        page.Children.Add(live);
         var candidates = _modules.Where(m => m is IIslandCompact or IIslandActivity && m.Id is not "osd").ToList();
         var order = _settings.LiveOrder
             .Where(id => candidates.Any(m => Same(m.Id, id)))
@@ -197,6 +396,7 @@ public partial class SettingsWindow : Window
             .ToList();
 
         var cards = new List<FrameworkElement>();
+        var p = live;
         var ranks = new List<TextBlock>();
         for (int i = 0; i < order.Count; i++)
         {
@@ -249,6 +449,7 @@ public partial class SettingsWindow : Window
                     _settings.LiveHidden.RemoveAll(x => Same(x, id));
                     if (!on) _settings.LiveHidden.Add(id);
                     Save();
+                    IslandPreview.Refresh(ArrangeOwner);
                 }));
             }
             controls.Children.Add(IslandDragReorder.Handle());
@@ -272,27 +473,77 @@ public partial class SettingsWindow : Window
             for (int i = 0; i < ranks.Count; i++) ranks[i].Text = (i + 1).ToString();
             _settings.LiveOrder = order.ToList();
             Save();
+            IslandPreview.Refresh(ArrangeOwner);
         });
-        return p;
+
+        // 模組(= 分頁順序)
+        page.Children.Add(Anchor("模組"));
+        page.Children.Add(Caption("這裡的順序就是島上分頁的順序:按住一列上下拖曳就能調整,馬上套用。關掉的模組不會載入(也不會佔分頁),開關要重新啟動後套用。按「看看」可以先看它在島上長什麼樣子。"));
+        page.Children.Add(new Border { Height = 10 });
+        var list = new StackPanel();
+        page.Children.Add(list);
+        BuildModuleList(list);
+
+        // 進階:外掛
+        var plugin = new List<UIElement> { Caption("把別人做的模組(整個資料夾)放進外掛資料夾,重新啟動 Island 就會出現在上面。只安裝你信任的外掛:它和 Island 有一樣的權限。") };
+        foreach (var problem in ModuleLoader.Problems)
+        {
+            var text = new StackPanel();
+            var head = new TextBlock { Text = $"沒有載入:{problem.File}", Style = (Style)FindResource(IslandTheme.SettingsTitleText) };
+            head.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x8A));
+            text.Children.Add(head);
+            text.Children.Add(new TextBlock { Text = problem.Message, Style = (Style)FindResource(IslandTheme.SettingsCaptionText), TextWrapping = TextWrapping.Wrap });
+            plugin.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = text, Padding = new Thickness(14, 10, 14, 10) });
+        }
+        var open = new Button { Content = "打開外掛資料夾", Style = (Style)FindResource(IslandTheme.SettingsButton) };
+        open.Click += (_, _) =>
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(ModuleLoader.PluginDirectory);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{ModuleLoader.PluginDirectory}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex) { IslandDialog.Show(this, $"打不開外掛資料夾:{ex.Message}"); }
+        };
+        plugin.Add(Card("外掛資料夾", "放外掛的地方。", open));
+        page.Children.Add(IslandSettingsUI.Advanced("modules", [.. plugin]));
+        return page;
     }
 
-    // ── 模組 ────────────────────────────────────────────
-
-    private UIElement BuildModules()
+    private void BuildModuleList(StackPanel p)
     {
-        var p = new StackPanel();
-        p.Children.Add(Caption("這裡的順序就是島上分頁的順序:按住一列上下拖曳就能調整,馬上套用。關掉的模組不會載入(也不會佔分頁),開關要重新啟動後套用。"));
-        p.Children.Add(new Border { Height = 10 });
         // 跟載入模組時一樣的排序(設定裡的順序,沒列到的照代號),畫面上看到的就是分頁的順序
         var modules = ModuleLoader.Discovered.OrderBy(d => OrderIndex(d.Id)).ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase).ToList();
         var ids = modules.Select(d => d.Id).ToList();
         var cards = new List<FrameworkElement>();
-        foreach (var (id, title, defaultOn, plugin) in modules)
+        foreach (var d in modules)
         {
+            var (id, defaultOn) = (d.Id, d.DefaultOn);
             bool enabled = ModuleLoader.IsEnabled(_settings, id, defaultOn);
-            var caption = plugin is null ? id : $"外掛 · {id} · {System.IO.Path.GetRelativePath(ModuleLoader.PluginDirectory, plugin)}";
+            var caption = d.PluginFile is null ? id : $"外掛 · {id} · {System.IO.Path.GetRelativePath(ModuleLoader.PluginDirectory, d.PluginFile)}";
             if (!defaultOn) caption += " · 預設關閉";
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            var host = new Border { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
+            if (typeof(IIslandSettingsPreview).IsAssignableFrom(d.ModuleType))
+            {
+                var look = new Button { Content = "看看", Margin = new Thickness(0, 0, 12, 0), Style = (Style)FindResource(IslandTheme.SettingsButton), ToolTip = "看它在島上長什麼樣子" };
+                look.Click += (_, _) =>
+                {
+                    if (host.Visibility == Visibility.Visible)
+                    {
+                        host.Child = null;   // Unloaded:停掉動畫、釋放暫時建立的模組
+                        host.Visibility = Visibility.Collapsed;
+                        look.Content = "看看";
+                        return;
+                    }
+                    if (LookPreview(d) is not { } preview) return;
+                    host.Child = preview;
+                    host.Visibility = Visibility.Visible;
+                    look.Content = "收起";
+                };
+                controls.Children.Add(look);
+            }
             controls.Children.Add(Toggle(enabled, on =>
             {
                 ModuleLoader.SetEnabled(_settings, id, defaultOn, on);
@@ -300,7 +551,18 @@ public partial class SettingsWindow : Window
                 NeedRestart();
             }));
             controls.Children.Add(IslandDragReorder.Handle());
-            var card = Card(title, caption, controls);
+
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = d.Title, Style = (Style)FindResource(IslandTheme.SettingsTitleText) });
+            text.Children.Add(new TextBlock { Text = caption, Style = (Style)FindResource(IslandTheme.SettingsCaptionText) });
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(controls, 1);
+            row.Children.Add(text);
+            row.Children.Add(controls);
+
+            var card = new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = new StackPanel { Children = { row, host } } };
             cards.Add(card);
             p.Children.Add(card);
         }
@@ -314,35 +576,68 @@ public partial class SettingsWindow : Window
             _main.ApplyTabOrder();
         });
 
-        p.Children.Add(Section("外掛"));
-        p.Children.Add(Caption("把別人做的模組(整個資料夾)放進外掛資料夾,重新啟動 Island 就會出現在上面。只安裝你信任的外掛:它和 Island 有一樣的權限。"));
-        foreach (var problem in ModuleLoader.Problems)
-        {
-            var text = new StackPanel();
-            var head = new TextBlock { Text = $"沒有載入:{problem.File}", Style = (Style)FindResource(IslandTheme.SettingsTitleText) };
-            head.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x8A));
-            text.Children.Add(head);
-            text.Children.Add(new TextBlock { Text = problem.Message, Style = (Style)FindResource(IslandTheme.SettingsCaptionText), TextWrapping = TextWrapping.Wrap });
-            p.Children.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = text, Padding = new Thickness(14, 10, 14, 10) });
-        }
-        var open = new Button { Content = "打開外掛資料夾", Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Style = (Style)FindResource(IslandTheme.SettingsButton) };
-        open.Click += (_, _) =>
-        {
-            try
-            {
-                System.IO.Directory.CreateDirectory(ModuleLoader.PluginDirectory);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{ModuleLoader.PluginDirectory}\"") { UseShellExecute = true });
-            }
-            catch (Exception ex) { IslandDialog.Show(this, $"打不開外掛資料夾:{ex.Message}"); }
-        };
-        p.Children.Add(open);
-        return p;
-
         int OrderIndex(string id)
         {
             int i = _settings.Modules.FindIndex(x => Same(x, id));
             return i < 0 ? int.MaxValue : i;
         }
+    }
+
+    /// <summary>
+    /// 「看看」的預覽:模組有載入就用它;沒載入(關掉的)就暫時建一個只拿預覽用,不呼叫 Initialize,收起時釋放。
+    /// </summary>
+    private IslandPreview? LookPreview(DiscoveredModule d)
+    {
+        object? instance = _modules.FirstOrDefault(m => Same(m.Id, d.Id));
+        bool temporary = false;
+        if (instance is null)
+        {
+            try { instance = Activator.CreateInstance(d.ModuleType); temporary = true; }
+            catch (Exception ex)
+            {
+                Log.Write($"預覽建立失敗 {d.Id}:{ex.Message}");
+                return null;
+            }
+        }
+        if (instance is not IIslandSettingsPreview source) return null;
+        var preview = new IslandPreview(source.CreatePreviewStages, instance, title: null);
+        if (temporary)
+            preview.Unloaded += (_, _) =>
+            {
+                try { (instance as IDisposable)?.Dispose(); } catch { }
+            };
+        return preview;
+    }
+
+    /// <summary>「排列與模組」的預覽:照目前的即時狀態順序,中間長條 + 兩側小圓。</summary>
+    private IReadOnlyList<PreviewStage> ArrangeStages()
+    {
+        var candidates = _modules.Where(m => m is IIslandCompact or IIslandActivity && m.Id is not "osd").ToList();
+        var order = _settings.LiveOrder
+            .Select(id => candidates.FirstOrDefault(m => Same(m.Id, id)))
+            .OfType<IIslandModule>()
+            .Concat(candidates.Where(m => !_settings.LiveOrder.Any(x => Same(x, m.Id))))
+            .ToList();
+        var center = order.FirstOrDefault(m => m is IIslandActivity);
+        var circles = order
+            .Where(m => m is IIslandCompact && m != center && !_settings.LiveHidden.Any(x => Same(x, m.Id)))
+            .Take(2)
+            .ToList();
+        Func<FrameworkElement?>? Circle(int i) => i < circles.Count ? () => LiveSample.Circle(circles[i].Id) : null;
+        return
+        [
+            new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Caption = "平常的膠囊", Seconds = 1.6 },
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = center is null ? () => IslandPreview.Row(10, IslandPreview.Text("12月28日 週一", 12.5, dim: true), IslandPreview.Text("14:30", 13, bold: true)) : () => LiveSample.Activity(center.Id, center.Title),
+                Left = Circle(0),
+                Right = Circle(1),
+                Caption = circles.Count == 0
+                    ? "照你排的順序:最前面而且在進行的放中間"
+                    : $"照你排的順序:中間是{center?.Title ?? "日期時間"},兩側是{string.Join("、", circles.Select(c => c.Title))}",
+            },
+        ];
     }
 
     // ── 歡迎 ────────────────────────────────────────────
@@ -359,7 +654,7 @@ public partial class SettingsWindow : Window
         p.Children.Add(Step("3", "挑一個主題", "顏色、圓角、字型都可以換,也能存成自己的主題分享給別人。", "挑主題 →", () => Navigate("主題")));
 
         p.Children.Add(Section("還可以"));
-        p.Children.Add(Caption("· 把檔案、文字、網址、圖片拖到島上暫放(Shelf)\n· 設定 →「捷徑」加常用程式,標星號變成小圓,或按 Ctrl+Alt+1…9\n· 設定 →「模組」打開 行程提醒、剪貼簿紀錄、系統監看\n· 番茄鐘專注時,島只顯示倒數"));
+        p.Children.Add(Caption("· 把檔案、文字、網址、圖片拖到島上暫放(Shelf)\n· 設定 →「捷徑」加常用程式,標星號變成小圓,或按 Ctrl+Alt+1…9\n· 設定 →「排列與模組」打開 行程提醒、剪貼簿紀錄、系統監看(按「看看」先看長怎樣)\n· 番茄鐘專注時,島只顯示倒數"));
         var done = new Button { Content = "開始使用", Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Style = (Style)FindResource(IslandTheme.SettingsAccentButton) };
         done.Click += (_, _) => Close();
         p.Children.Add(done);

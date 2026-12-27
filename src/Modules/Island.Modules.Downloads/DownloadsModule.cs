@@ -17,7 +17,7 @@ namespace Island.Modules.Downloads;
 /// - 暫存檔改名成正式檔名 / Firefox 刪掉 .part → 下載完成:膠囊出現「下載完成 · 檔名」,並自動放進 Shelf。
 /// 瀏覽器沒有告訴檔案系統總大小,所以顯示的是「已下載多少」而不是百分比。
 /// </summary>
-public sealed class DownloadsModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage
+public sealed class DownloadsModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     private static readonly string[] PartialExtensions = [".crdownload", ".part", ".partial", ".download"];
     private static readonly TimeSpan DoneShowFor = TimeSpan.FromSeconds(4);
@@ -189,12 +189,40 @@ public sealed class DownloadsModule : IslandModuleBase, IIslandActivity, IIsland
         grid.Children.Add(text);
         var toggle = new CheckBox { IsChecked = _options.AddToShelf, Margin = new Thickness(16, 0, 0, 0) };
         toggle.SetResourceReference(FrameworkElement.StyleProperty, IslandTheme.SettingsToggle);
-        toggle.Checked += (_, _) => { _options.AddToShelf = true; _options.Save(Host.GetModuleDataDirectory(Id)); };
-        toggle.Unchecked += (_, _) => { _options.AddToShelf = false; _options.Save(Host.GetModuleDataDirectory(Id)); };
+        toggle.Checked += (_, _) => { _options.AddToShelf = true; _options.Save(Host.GetModuleDataDirectory(Id)); IslandPreview.Invalidate(this); };
+        toggle.Unchecked += (_, _) => { _options.AddToShelf = false; _options.Save(Host.GetModuleDataDirectory(Id)); IslandPreview.Invalidate(this); };
         Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
         card.Child = grid;
         return card;
+    }
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        var stages = new List<PreviewStage>
+        {
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE896", 14, accent: true), IslandPreview.Text("report.pdf", 13), IslandPreview.Progress(0.62, 70)),
+                Right = () => IslandPreview.Glyph("\uE896", 13, accent: true),
+                Caption = "瀏覽器下載時,島上顯示進度",
+            },
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE73E", 14, accent: true), IslandPreview.Text("下載完成", 13), IslandPreview.Text("report.pdf", 12, dim: true)),
+                Caption = "下載完成時提示一下",
+            },
+        };
+        if (_options.AddToShelf)
+            stages.Add(new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () => IslandPreview.Panel("Shelf", IslandPreview.Line("\uE8A5", "report.pdf", "剛下載"), "時間", "Shelf"),
+                Caption = "檔案自動放進 Shelf,可以直接拖到別的地方",
+            });
+        return stages;
     }
 
     private static string? DownloadsFolder()

@@ -15,7 +15,7 @@ namespace Island.Modules.Mic;
 /// 靜音的是 Windows 的錄音裝置本身,所有程式都聽不到;「預設」和「預設通訊」裝置不同時兩個一起切換。
 /// 完全事件驅動:音量變更通知 + 預設裝置變更通知,不輪詢。
 /// </summary>
-public sealed class MicModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage
+public sealed class MicModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     private static readonly TimeSpan AnnounceFor = TimeSpan.FromMilliseconds(1500);
 
@@ -139,9 +139,33 @@ public sealed class MicModule : IslandModuleBase, IIslandActivity, IIslandCompac
                 _options.ShowCircle = on;
                 IslandJson.Save(_file, _options);
                 if (was != IsCompactRelevant) ActivityChanged?.Invoke(this, EventArgs.Empty);
+                IslandPreview.Invalidate(this);
             }));
         p.Children.Add(IslandSettingsUI.Caption("靜音的是 Windows 的錄音裝置,所有程式(會議、語音、錄音)都聽不到你;會議軟體裡的靜音按鈕不一定會跟著變。"));
         return p;
+    }
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        var key = string.IsNullOrEmpty(_options.Hotkey) ? "快捷鍵" : _options.Hotkey;
+        var red = Color.FromRgb(0xFF, 0x45, 0x3A);
+        return
+        [
+            new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Seconds = 1.4 },
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uEC54", 14, red), IslandPreview.Text("麥克風已靜音", 13)),
+                Caption = $"按 {key},所有程式都聽不到你",
+            },
+            new()
+            {
+                Shape = PreviewShape.Capsule,
+                Center = () => IslandPreview.Text("14:30", 13, bold: true),
+                Right = _options.ShowCircle ? () => IslandPreview.Glyph("\uEC54", 13, red) : null,
+                Caption = _options.ShowCircle ? "靜音期間旁邊一直有紅色小圓,點它取消靜音" : "靜音時不留小圓(只有切換當下提示)",
+            },
+        ];
     }
 
     public override void Dispose()

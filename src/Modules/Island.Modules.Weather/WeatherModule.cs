@@ -16,7 +16,7 @@ namespace Island.Modules.Weather;
 /// - 30 分鐘內可能下雨(而現在沒下)時,膠囊主動出現提醒,同一場雨只提醒一次。
 /// 位置存在 %LOCALAPPDATA%\Island\modules\weather\location.json,只送出經緯度。
 /// </summary>
-public sealed class WeatherModule : IslandModuleBase, IIslandActivity, IIslandExpandAware, IIslandCompact, IIslandSettingsPage
+public sealed class WeatherModule : IslandModuleBase, IIslandActivity, IIslandExpandAware, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     private static readonly TimeSpan RefreshInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(5);
@@ -87,6 +87,30 @@ public sealed class WeatherModule : IslandModuleBase, IIslandActivity, IIslandEx
     public override FrameworkElement CreateExpandedView() => _view ??= new WeatherView(this);
 
     public string SettingsTitle => "天氣";
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        var sun = System.Windows.Media.Color.FromRgb(0xFF, 0xCC, 0x4D);
+        var rain = System.Windows.Media.Color.FromRgb(0x4D, 0xA3, 0xFF);
+        return
+        [
+            new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () => IslandPreview.Panel("天氣", IslandPreview.Row(16,
+                    IslandPreview.Glyph("\uE706", 30, sun),
+                    IslandPreview.Column(2, IslandPreview.Text("23°", 26, bold: true), IslandPreview.Text("晴時多雲 · 最高 26° 最低 18°", 11.5, dim: true))), "時間", "天氣", "播放"),
+                Caption = "「天氣」分頁顯示你選的城市現在的天氣",
+                Seconds = 2.6,
+            },
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE9E8", 14, rain), IslandPreview.Text("快下雨了", 13), IslandPreview.Text("約 30 分鐘後", 12, dim: true)),
+                Caption = "快下雨時,島上提醒你帶傘",
+            },
+        ];
+    }
+
     public FrameworkElement CreateSettingsView() => new WeatherSettingsView(this);
 
     /// <summary>換城市:存檔並立刻重新抓取。</summary>

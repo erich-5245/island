@@ -21,7 +21,7 @@ namespace Island.Modules.Notify;
 /// 效能:有新通知時才讀一次清單(見 <see cref="NotificationSource"/>),以及分頁打開時讀一次;
 /// 閒置時只有每 2 秒讀一次 48 bytes 的檔頭(可以關掉)。
 /// </summary>
-public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandExpandAware, IIslandTallView
+public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandSettingsPreview, IIslandExpandAware, IIslandTallView
 {
     private static readonly TimeSpan ShowFor = TimeSpan.FromSeconds(6);
     private const int MaxQueue = 5;
@@ -229,12 +229,6 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         p.Children.Add(IslandSettingsUI.Card("狀態", null, new StackPanel { Children = { _status, open } }, stacked: true));
         SetStatus();
 
-        p.Children.Add(IslandSettingsUI.ToggleCard("預覽時完整顯示訊息", "通知跳出來時顯示完整訊息,太長會像跑馬燈一樣捲過去。關掉後只顯示是哪個程式有通知,例如「LINE 新通知」(旁邊有人時比較安心)。",
-            _options.PreviewContent, on => { _options.PreviewContent = on; IslandJson.Save(_file, _options); _row?.Update(); }));
-
-        p.Children.Add(IslandSettingsUI.ToggleCard("「通知」分頁顯示內容", "關掉後點開的「通知」分頁也只列出程式名稱,不顯示標題和內容。",
-            _options.ShowContent, on => { _options.ShowContent = on; IslandJson.Save(_file, _options); _view?.Refresh(); }));
-
         p.Children.Add(IslandSettingsUI.ToggleCard("勿擾時也顯示在島上", "打開 Windows「勿擾」,右下角就不會跳通知,只由島來顯示。想連島都安靜時把這個關掉。",
             _options.ShowInDnd, on => { _options.ShowInDnd = on; IslandJson.Save(_file, _options); if (_source is not null) _source.WatchStore = on; }));
 
@@ -242,8 +236,40 @@ public sealed class NotifyModule : IslandModuleBase, IIslandActivity, IIslandSet
         p.Children.Add(IslandSettingsUI.Card("要顯示哪些程式", "收到過通知的程式會列在這裡,關掉的就不會出現在島上和「通知」分頁(Windows 原本的通知不受影響)。", _apps, stacked: true));
         RefreshApps();
 
+        p.Children.Add(IslandSettingsUI.Advanced("notify",
+            IslandSettingsUI.ToggleCard("預覽時完整顯示訊息", "通知跳出來時顯示完整訊息,太長會像跑馬燈一樣捲過去。關掉後只顯示是哪個程式有通知,例如「LINE 新通知」(旁邊有人時比較安心)。",
+                _options.PreviewContent, on => { _options.PreviewContent = on; IslandJson.Save(_file, _options); _row?.Update(); IslandPreview.Invalidate(this); }),
+            IslandSettingsUI.ToggleCard("「通知」分頁顯示內容", "關掉後點開的「通知」分頁也只列出程式名稱,不顯示標題和內容。",
+                _options.ShowContent, on => { _options.ShowContent = on; IslandJson.Save(_file, _options); _view?.Refresh(); IslandPreview.Invalidate(this); })));
+
         p.Children.Add(IslandSettingsUI.Caption("「通知」分頁顯示的就是 Windows 通知中心裡的通知;在分頁裡移除或清除,Windows 通知中心也會一起移除。通知內容只留在記憶體,不會存檔或上傳。"));
         return p;
+    }
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        bool full = _options.PreviewContent, content = _options.ShowContent;
+        return
+        [
+            new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Seconds = 1.4 },
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => full
+                    ? IslandPreview.Line("\uE8BD", "訊息", "晚點一起吃飯嗎?")
+                    : IslandPreview.Line("\uE8BD", "訊息 新通知"),
+                Caption = full ? "其他程式的通知顯示在島上,太長會像跑馬燈一樣捲過去" : "只顯示是哪個程式有通知,不露出內容",
+                Seconds = 2.6,
+            },
+            new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () => IslandPreview.Panel("通知", IslandPreview.Column(8,
+                    content ? IslandPreview.Line("\uE8BD", "訊息", "晚點一起吃飯嗎?") : IslandPreview.Line("\uE8BD", "訊息"),
+                    content ? IslandPreview.Line("\uE715", "郵件", "本週會議紀錄") : IslandPreview.Line("\uE715", "郵件")), "時間", "通知", "播放"),
+                Caption = content ? "點開「通知」分頁看全部,移除後 Windows 通知中心也一起清掉" : "「通知」分頁只列出程式名稱",
+            },
+        ];
     }
 
     private void SetStatus()

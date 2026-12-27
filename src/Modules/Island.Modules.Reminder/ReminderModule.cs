@@ -16,7 +16,7 @@ namespace Island.Modules.Reminder;
 /// 60 分鐘內有提醒時,小圓顯示還剩幾分鐘。Island 關著時錯過的提醒,下次開啟時補提醒。
 /// 只有一個計時器,設在下一個要處理的時間點(最長 6 小時再重算),平常不耗資源。
 /// </summary>
-public sealed class ReminderModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage
+public sealed class ReminderModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     internal const int MaxReminders = 50;
     private static readonly TimeSpan AnnounceFor = TimeSpan.FromSeconds(8);
@@ -208,6 +208,33 @@ public sealed class ReminderModule : IslandModuleBase, IIslandActivity, IIslandC
 
     // ── 設定頁 ──
     public string SettingsTitle => "提醒";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("提醒", IslandPreview.Column(8,
+                IslandPreview.Text("20 分鐘後 拿衣服", 14),
+                IslandPreview.Text("用一句話設定,例如「下午 3 點半 開會」", 11.5, dim: true)), "時間", "提醒", "播放"),
+            Caption = "在「提醒」分頁打一句話就設好",
+            Seconds = 2.4,
+        },
+        new()
+        {
+            Shape = PreviewShape.Capsule,
+            Center = () => IslandPreview.Text("14:30", 13, bold: true),
+            Right = () => IslandPreview.Glyph("\uE787", 13, accent: true),
+            Caption = "等待中,旁邊有一個提醒小圓",
+            Seconds = 2,
+        },
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uEA8F", 14, accent: true), IslandPreview.Text("拿衣服", 13, bold: true), IslandPreview.Text("時間到了", 12, dim: true)),
+            Caption = "時間到,島跳出來提醒你",
+        },
+    ];
 
     public FrameworkElement CreateSettingsView()
     {

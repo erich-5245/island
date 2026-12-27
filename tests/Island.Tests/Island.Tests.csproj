@@ -34,6 +34,15 @@
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Reminder\Island.Modules.Reminder.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Bluetooth\Island.Modules.Bluetooth.csproj" />
     <ProjectReference Include="..\..\src\Modules\Island.Modules.Agents\Island.Modules.Agents.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Battery\Island.Modules.Battery.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Calendar\Island.Modules.Calendar.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Clipboard\Island.Modules.Clipboard.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Downloads\Island.Modules.Downloads.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Mic\Island.Modules.Mic.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Osd\Island.Modules.Osd.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Privacy\Island.Modules.Privacy.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.SysMon\Island.Modules.SysMon.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Island.Modules.Todo\Island.Modules.Todo.csproj" />
   </ItemGroup>
 
 </Project>

@@ -17,7 +17,7 @@ namespace Island.Modules.Privacy;
 /// - 有程式開始使用:膠囊出現約 3 秒「● 麥克風使用中 · Teams」;
 /// - 使用期間:滑鼠移過去時是一個活動(長條)或小圓(橘點 / 綠點)。
 /// </summary>
-public sealed class PrivacyModule : IslandModuleBase, IIslandActivity, IIslandCompact
+public sealed class PrivacyModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPreview
 {
     private const string Root = @"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
     private static readonly TimeSpan AnnounceFor = TimeSpan.FromSeconds(3);
@@ -31,6 +31,24 @@ public sealed class PrivacyModule : IslandModuleBase, IIslandActivity, IIslandCo
 
     public override string Id => "privacy";
     public override string Title => "隱私";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE720", 14, System.Windows.Media.Color.FromRgb(0xFF, 0x9F, 0x0A)), IslandPreview.Text("麥克風使用中", 13), IslandPreview.Text("會議程式", 12, dim: true)),
+            Caption = "有程式開始用麥克風或鏡頭時,島上提示是哪個程式",
+            Seconds = 2.6,
+        },
+        new()
+        {
+            Shape = PreviewShape.Capsule,
+            Center = () => IslandPreview.Text("14:30", 13, bold: true),
+            Right = () => new System.Windows.Controls.Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0x9F, 0x0A)) },
+            Caption = "使用期間旁邊有一個橘點(鏡頭是綠點)",
+        },
+    ];
 
     public IReadOnlyList<string> MicApps { get; private set; } = [];
     public IReadOnlyList<string> CamApps { get; private set; } = [];

@@ -7,7 +7,7 @@ using Island.Core;
 namespace Island.App.Modules;
 
 /// <summary>找到的模組。PluginFile = 外掛的 dll 路徑;內建模組是 null。</summary>
-internal sealed record DiscoveredModule(string Id, string Title, bool DefaultOn, string? PluginFile);
+internal sealed record DiscoveredModule(string Id, string Title, bool DefaultOn, string? PluginFile, Type ModuleType);
 
 /// <summary>沒有載入的外掛,以及原因(顯示在設定 →「模組」)。</summary>
 internal sealed record PluginProblem(string File, string Message);
@@ -118,7 +118,7 @@ internal static class ModuleLoader
 
         foreach (var p in problems) Log.Write($"外掛沒有載入 {p.File}:{p.Message}");
         Problems = problems;
-        Discovered = found.Select(f => new DiscoveredModule(f.Module.Id, f.Module.Title, f.Module.EnabledByDefault, f.Plugin)).ToList();
+        Discovered = found.Select(f => new DiscoveredModule(f.Module.Id, f.Module.Title, f.Module.EnabledByDefault, f.Plugin, f.Module.GetType())).ToList();
 
         var ordered = found
             .Select(f => f.Module)

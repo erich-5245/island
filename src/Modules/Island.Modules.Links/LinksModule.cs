@@ -34,7 +34,7 @@ public sealed class LinkItem
 /// 加入方式:設定頁從「開著的視窗」挑、瀏覽選檔、輸入網址,或在捷徑分頁開著時把捷徑 / 程式 / 資料夾拖到島上。
 /// 清單存在 %LOCALAPPDATA%\Island\modules\links\links.json。平常不耗資源。
 /// </summary>
-public sealed class LinksModule : IslandModuleBase, IIslandDropTarget, IIslandSettingsPage, IIslandCompact, IIslandCompactStrip, IIslandNumberHotkeys
+public sealed class LinksModule : IslandModuleBase, IIslandDropTarget, IIslandSettingsPage, IIslandSettingsPreview, IIslandCompact, IIslandCompactStrip, IIslandNumberHotkeys
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -106,6 +106,45 @@ public sealed class LinksModule : IslandModuleBase, IIslandDropTarget, IIslandSe
     /// <summary>滑鼠停在第一個捷徑小圓上時,往外延伸列出開著的視窗。</summary>
     public bool WindowStrip { get; private set; } = true;
 
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        static FrameworkElement App(string glyph, Color c) => IslandPreview.Glyph(glyph, 13, c);
+        var blue = Color.FromRgb(0x4D, 0xA3, 0xFF);
+        var green = Color.FromRgb(0x5B, 0xD1, 0x7A);
+        var stages = new List<PreviewStage>
+        {
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(10, IslandPreview.Text("12月28日 週一", 12.5, dim: true), IslandPreview.Text("14:30", 13, bold: true)),
+                Left = () => App("\uE774", blue),
+                Right = () => App("\uE8B7", green),
+                Caption = "標星號的捷徑變成兩側小圓,點一下直接切過去",
+                Seconds = 2.4,
+            },
+        };
+        if (WindowStrip)
+            stages.Add(new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(14, App("\uE774", blue), App("\uE8B7", green), App("\uE8A5", Colors.White), App("\uE7FC", Color.FromRgb(0xFF, 0x9F, 0x0A))),
+                Left = () => App("\uE774", blue),
+                Caption = "滑鼠停在第一個小圓上,延伸出目前開著的程式",
+                Seconds = 2.4,
+            });
+        stages.Add(new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("捷徑", IslandPreview.Row(18,
+                IslandPreview.Column(4, App("\uE774", blue), IslandPreview.Text("瀏覽器", 11, dim: true)),
+                IslandPreview.Column(4, App("\uE8B7", green), IslandPreview.Text("文件", 11, dim: true)),
+                IslandPreview.Column(4, App("\uE8A5", Colors.White), IslandPreview.Text("筆記", 11, dim: true)),
+                IslandPreview.Column(4, App("\uE7FC", Color.FromRgb(0xFF, 0x9F, 0x0A)), IslandPreview.Text("音樂", 11, dim: true))), "時間", "捷徑", "播放"),
+            Caption = "其他捷徑在「捷徑」分頁,或按 Ctrl+Alt+1…9",
+        });
+        return stages;
+    }
+
     public void SetWindowStrip(bool on)
     {
         WindowStrip = on;
@@ -115,6 +154,7 @@ public sealed class LinksModule : IslandModuleBase, IIslandDropTarget, IIslandSe
             File.WriteAllText(_optionsFile, JsonSerializer.Serialize(new LinksOptions { WindowStrip = on }, JsonOptions));
         }
         catch (Exception ex) { Host.Log($"捷徑:儲存選項失敗:{ex.Message}"); }
+        IslandPreview.Invalidate(this);
     }
 
     private void LoadOptions()

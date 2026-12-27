@@ -82,6 +82,9 @@ internal sealed class IslandSettings
     /// <summary>Ctrl+Alt+1…9 直接切到第 1…9 個捷徑。</summary>
     public bool NumberHotkeys { get; set; } = true;
 
+    /// <summary>設定視窗裡打開過的「進階」區塊(每頁一個 key),下次打開還是展開的。</summary>
+    public List<string> OpenAdvanced { get; set; } = [];
+
     /// <summary>外觀主題(強調色、膠囊底色、外型、字型、動畫速度)。</summary>
     public ThemeSettings Theme { get; set; } = new();
 

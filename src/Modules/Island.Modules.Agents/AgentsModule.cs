@@ -19,7 +19,7 @@ namespace Island.Modules.Agents;
 /// 「做完了」交給 Claude 桌面版本來就會發的通知,這裡不再跳出,只在分頁裡用灰色列出最近做完的。
 /// 隱私:log 只記數量,不記對話名稱;從不讀對話內容。
 /// </summary>
-public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpandAware
+public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpandAware, IIslandSettingsPreview
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan RunningTick = TimeSpan.FromSeconds(60);
@@ -44,6 +44,27 @@ public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpa
 
     public override string Id => "agents";
     public override string Title => "代理";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Capsule,
+            Center = () => IslandPreview.Text("14:30", 13, bold: true),
+            Right = () => IslandPreview.Row(4, IslandPreview.Glyph("\uE895", 11, accent: true), IslandPreview.AccentText("2", 12)),
+            Caption = "Claude 或 Antigravity 有對話在跑時,旁邊的小圓會轉圈、顯示幾個",
+            Seconds = 2.6,
+        },
+        new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("代理", IslandPreview.Column(8,
+                IslandPreview.Text("2 個執行中", 12, dim: true),
+                IslandPreview.Line("\uE895", "整理報告", "3 分鐘"),
+                IslandPreview.Line("\uE895", "Antigravity · 命令列", "剛開始")), "時間", "代理"),
+            Caption = "點小圓打開「代理」分頁,點一列跳回那個對話(不讀對話內容)",
+        },
+    ];
 
     public IReadOnlyList<AgentSession> Running => _board.Running;
     public IReadOnlyList<AgentDone> RecentDone => _board.RecentDone(DateTime.Now);

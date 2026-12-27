@@ -12,7 +12,7 @@ namespace Island.Modules.Todo;
 /// 島本身不能打字(不搶焦點),所以「新增」會跳出一個小輸入框。
 /// 清單存在 %LOCALAPPDATA%\Island\modules\todo\todos.json。平常不耗資源(沒有計時器)。
 /// </summary>
-public sealed class TodoModule : IslandModuleBase, IIslandCompact
+public sealed class TodoModule : IslandModuleBase, IIslandCompact, IIslandSettingsPreview
 {
     private readonly TodoList _list = new();
     private string _file = "";
@@ -21,6 +21,27 @@ public sealed class TodoModule : IslandModuleBase, IIslandCompact
 
     public override string Id => "todo";
     public override string Title => "待辦";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Capsule,
+            Center = () => IslandPreview.Text("14:30", 13, bold: true),
+            Right = () => IslandPreview.AccentText("3", 12),
+            Caption = "還有沒做完的事時,旁邊的小圓顯示剩幾件",
+            Seconds = 2.2,
+        },
+        new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("待辦", IslandPreview.Column(6,
+                IslandPreview.Line("\uE739", "回覆老師的信", null, accentGlyph: false),
+                IslandPreview.Line("\uE739", "買牛奶", null, accentGlyph: false),
+                IslandPreview.Line("\uE73A", "繳電話費", null)), "時間", "待辦"),
+            Caption = "在「待辦」分頁勾選、刪除、新增",
+        },
+    ];
 
     internal TodoList List => _list;
 

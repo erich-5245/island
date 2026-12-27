@@ -48,7 +48,7 @@ public sealed class ClipHistory
 /// 隱私:只存在記憶體(關掉 Island 就消失,不寫入檔案);密碼管理器標記「不要記錄」的內容會略過。
 /// 效能:用 AddClipboardFormatListener 等 Windows 通知,沒有輪詢。
 /// </summary>
-public sealed class ClipboardModule : IslandModuleBase
+public sealed class ClipboardModule : IslandModuleBase, IIslandSettingsPreview
 {
     private const int WM_CLIPBOARDUPDATE = 0x031D;
     private static readonly string[] SkipFormats =
@@ -64,6 +64,19 @@ public sealed class ClipboardModule : IslandModuleBase
 
     public override string Id => "clipboard";
     public override string Title => "剪貼簿";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("剪貼簿", IslandPreview.Column(6,
+                IslandPreview.Line("\uE8C8", "會議改到下午三點"),
+                IslandPreview.Line("\uE71B", "example.com/report"),
+                IslandPreview.Line("\uE8C8", "0912-345-678")), "時間", "剪貼簿"),
+            Caption = "記住最近複製的 20 筆文字,點一下再複製一次;只存在記憶體,關掉 Island 就消失",
+        },
+    ];
     public override bool EnabledByDefault => false;
 
     internal ClipHistory History => _history;

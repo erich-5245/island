@@ -13,7 +13,7 @@ namespace Island.Modules.Battery;
 /// - 充電中(未滿)或電量偏低時,滑鼠移過去會佔一個小圓:電量環。
 /// 事件驅動:系統的電源狀態變更通知(SystemEvents.PowerModeChanged → StatusChange),不輪詢。
 /// </summary>
-public sealed class BatteryModule : IslandModuleBase, IIslandActivity, IIslandCompact
+public sealed class BatteryModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandSettingsPreview
 {
     private static readonly TimeSpan AnnounceFor = TimeSpan.FromMilliseconds(2500);
     private static readonly int[] LowLevels = [20, 10];
@@ -27,6 +27,24 @@ public sealed class BatteryModule : IslandModuleBase, IIslandActivity, IIslandCo
 
     public override string Id => "battery";
     public override string Title => "電量";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE945", 14, System.Windows.Media.Color.FromRgb(0x5B, 0xD1, 0x7A)), IslandPreview.Text("充電中", 13), IslandPreview.Text("78%", 12, dim: true)),
+            Caption = "插上電源時提示「充電中」,拔掉時提示「使用電池」",
+            Seconds = 2.4,
+        },
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE850", 14, System.Windows.Media.Color.FromRgb(0xFF, 0x9F, 0x0A)), IslandPreview.Text("電量剩 20%", 13)),
+            Right = () => IslandPreview.AccentText("20", 12),
+            Caption = "沒插電、電量降到 20% 和 10% 時各提醒一次,旁邊留一個電量小圓",
+        },
+    ];
 
     public int Percent { get; private set; } = -1;
     public bool OnAc { get; private set; }

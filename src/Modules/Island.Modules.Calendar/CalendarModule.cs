@@ -16,7 +16,7 @@ namespace Island.Modules.Calendar;
 /// 預設關閉(設定 →「模組」打開,再到「行程」頁貼上網址)。網址只存在這台電腦,不會寫進記錄檔。
 /// 效能:每 15 分鐘下載一次;提醒用單一計時器排到下一個提醒時間,其餘時間不耗資源。
 /// </summary>
-public sealed class CalendarModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandCompact
+public sealed class CalendarModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandSettingsPreview, IIslandCompact
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(15);
@@ -145,6 +145,30 @@ public sealed class CalendarModule : IslandModuleBase, IIslandActivity, IIslandS
     // ── 設定頁 ──
     public string SettingsTitle => "行程";
 
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        int lead = _options.RemindMinutes;
+        return
+        [
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Line("\uE787", "10:00 小組會議", $"{lead} 分鐘後"),
+                Right = () => IslandPreview.AccentText($"{lead}′", 12),
+                Caption = $"行程開始前 {lead} 分鐘,中間長條提醒你",
+                Seconds = 2.6,
+            },
+            new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () => IslandPreview.Panel("行程", IslandPreview.Column(8,
+                    IslandPreview.Line("\uE787", "10:00 小組會議", "會議室 A"),
+                    IslandPreview.Line("\uE787", "14:00 看牙醫", null, accentGlyph: false)), "時間", "行程", "天氣"),
+                Caption = "「行程」分頁列出今天接下來的行程(讀你貼的 iCal 網址)",
+            },
+        ];
+    }
+
     public FrameworkElement CreateSettingsView()
     {
         var p = new StackPanel();
@@ -199,7 +223,7 @@ public sealed class CalendarModule : IslandModuleBase, IIslandActivity, IIslandS
             var rb = new RadioButton { Content = $"{m} 分鐘", GroupName = "CalRemind", IsChecked = _options.RemindMinutes == m, Margin = new Thickness(0, 0, 14, 0) };
             if (Application.Current.TryFindResource("Settings.Choice") is Style st) rb.Style = st;
             int minutes = m;
-            rb.Checked += (_, _) => { _options.RemindMinutes = minutes; _options.Save(_dir); Evaluate(); };
+            rb.Checked += (_, _) => { _options.RemindMinutes = minutes; _options.Save(_dir); Evaluate(); IslandPreview.Invalidate(this); };
             choices.Children.Add(rb);
         }
         rp.Children.Add(choices);

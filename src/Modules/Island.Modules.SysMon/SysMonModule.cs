@@ -15,7 +15,7 @@ namespace Island.Modules.SysMon;
 /// 打開後滑鼠移到島上時會有一顆 CPU 小圓(沒有其他活動時也顯示),展開「系統」分頁看三項詳細數字。
 /// 效能:只在小圓或分頁「看得到」時每秒取樣一次;看不到時計時器停止,完全不耗資源。
 /// </summary>
-public sealed class SysMonModule : IslandModuleBase, IIslandCompact
+public sealed class SysMonModule : IslandModuleBase, IIslandCompact, IIslandSettingsPreview
 {
     private DispatcherTimer? _timer;
     private readonly SysSampler _sampler = new();
@@ -25,6 +25,27 @@ public sealed class SysMonModule : IslandModuleBase, IIslandCompact
 
     public override string Id => "sysmon";
     public override string Title => "系統";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new()
+        {
+            Shape = PreviewShape.Capsule,
+            Center = () => IslandPreview.Text("14:30", 13, bold: true),
+            Right = () => IslandPreview.AccentText("12", 12),
+            Caption = "旁邊有一顆 CPU 小圓,顯示目前用了多少",
+            Seconds = 2.4,
+        },
+        new()
+        {
+            Shape = PreviewShape.Expanded,
+            Center = () => IslandPreview.Panel("系統", IslandPreview.Column(8,
+                IslandPreview.Row(10, IslandPreview.Text("CPU", 12, dim: true), IslandPreview.Progress(0.12, 160), IslandPreview.Text("12%", 12)),
+                IslandPreview.Row(10, IslandPreview.Text("記憶體", 12, dim: true), IslandPreview.Progress(0.64, 160), IslandPreview.Text("64%", 12)),
+                IslandPreview.Row(10, IslandPreview.Text("網路", 12, dim: true), IslandPreview.Text("↓ 1.2 MB/s  ↑ 80 KB/s", 12))), "時間", "系統"),
+            Caption = "「系統」分頁看 CPU、記憶體、網路速度;只在看得到時才取樣",
+        },
+    ];
     public override bool EnabledByDefault => false;
 
     public SysSample Last { get; private set; }

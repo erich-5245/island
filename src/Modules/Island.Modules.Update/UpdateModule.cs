@@ -19,7 +19,7 @@ namespace Island.Modules.Update;
 /// 只送出一般的 HTTP 請求(不帶任何使用者資料);可以在設定裡關掉自動檢查。
 /// 效能:啟動 1 分鐘後檢查一次(距離上次檢查不到 20 小時就略過),之後每 24 小時一次。
 /// </summary>
-public sealed class UpdateModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage
+public sealed class UpdateModule : IslandModuleBase, IIslandActivity, IIslandSettingsPage, IIslandSettingsPreview
 {
     private const string Repo = "erich-5245/island";
     private static readonly TimeSpan CheckEvery = TimeSpan.FromHours(24);
@@ -156,6 +156,17 @@ public sealed class UpdateModule : IslandModuleBase, IIslandActivity, IIslandSet
 
     // ── 設定頁 ──
     public string SettingsTitle => "更新";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new() { Shape = PreviewShape.Capsule, Center = () => IslandPreview.Text("14:30", 13, bold: true), Seconds = 1.4 },
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Line("\uE896", "Island 有新版", "點一下看看"),
+            Caption = "有新版時,島上提示一次,不會一直跳",
+        },
+    ];
 
     public FrameworkElement CreateSettingsView()
     {

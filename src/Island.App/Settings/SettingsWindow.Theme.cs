@@ -18,74 +18,34 @@ public partial class SettingsWindow
 {
     private ThemeSettings Theme => _settings.Theme;
 
-    private UIElement BuildTheme()
+    /// <summary>「外觀」頁上半部(主要):主題清單、強調色。</summary>
+    private List<UIElement> ThemeMain()
     {
-        var p = new StackPanel();
-        p.Children.Add(Caption("改什麼都會立即套用到島上。按「在島上預覽」可以讓島出現幾秒看看效果。"));
-        var preview = new Button { Content = "在島上預覽", Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Style = (Style)FindResource(IslandTheme.SettingsAccentButton) };
-        preview.Click += (_, _) => _main.PreviewTheme();
-        p.Children.Add(preview);
+        var p = new List<UIElement>();
 
         // ── 預設主題 + 我的主題 ──
-        p.Children.Add(Section("主題"));
+        p.Add(Section("主題"));
         var presets = new WrapPanel();
         foreach (var preset in ThemeSettings.Presets) presets.Children.Add(ThemeTile(preset, deletable: false));
         foreach (var mine in _settings.CustomThemes) presets.Children.Add(ThemeTile(mine, deletable: true));
-        p.Children.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = presets });
+        var previewButton = new Button { Content = "在島上預覽", Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Style = (Style)FindResource(IslandTheme.SettingsButton) };
+        previewButton.Click += (_, _) => _main.PreviewTheme();
+        p.Add(new Border { Style = (Style)FindResource(IslandTheme.SettingsCard), Child = new StackPanel { Children = { presets, Caption("改什麼都會立即套用到島上;按「在島上預覽」讓真的島出現幾秒。"), previewButton } } });
 
         // ── 強調色 ──
-        p.Children.Add(Section("強調色"));
         var sources = new StackPanel();
         AddSource(sources, "跟著專輯封面", "播音樂時用封面的主色,沒在播放時是黑白。", AccentSource.Album);
         AddSource(sources, "跟著 Windows 主題色", "Windows 設定 → 個人化 → 色彩 改了,島也跟著改。", AccentSource.Windows);
         AddSource(sources, "固定顏色", "從下面的色盤挑一個,或自訂。", AccentSource.Fixed);
         AddSource(sources, "依時段變化", "清晨橘、白天藍、傍晚紫、深夜靛,每 15 分鐘慢慢漸變。", AccentSource.TimeOfDay);
         AddSource(sources, "不使用強調色", "只有黑白灰。", AccentSource.None);
-        p.Children.Add(Card("強調色從哪裡來", "進度條、分頁、按鈕和邊框會用這個顏色。", sources, stacked: true));
-        p.Children.Add(Card("固定顏色", "選「固定顏色」時使用。",
+        p.Add(Card("強調色從哪裡來", "進度條、分頁、按鈕和邊框會用這個顏色。", sources, stacked: true));
+        p.Add(Card("固定顏色", "選「固定顏色」時使用。",
             ColorRow(ThemeSettings.AccentSwatches, () => Theme.AccentColor, hex =>
             {
                 Theme.AccentColor = hex;
                 Theme.AccentSource = AccentSource.Fixed;
             }), stacked: true));
-
-        // ── 膠囊 ──
-        p.Children.Add(Section("膠囊"));
-        p.Children.Add(Card("底色", "建議用深色,文字是白色的。", ColorRow(ThemeSettings.CapsuleSwatches, () => Theme.CapsuleColor, hex => Theme.CapsuleColor = hex), stacked: true));
-        p.Children.Add(SliderCard("不透明度", "調低會有半透明的玻璃感。", ThemeSettings.MinOpacity * 100, 100, 1, Theme.CapsuleOpacity * 100, "%",
-            v => Change(() => Theme.CapsuleOpacity = v / 100)));
-        p.Children.Add(SliderCard("圓角", "100% 是膠囊,0% 是圓角方形。", 0, 100, 1, Theme.Roundness * 100, "%",
-            v => Change(() => Theme.Roundness = v / 100)));
-        p.Children.Add(ToggleCard("細邊框", "膠囊與小圓外圍的 1px 邊框(有強調色時帶色調)。", Theme.ShowBorder,
-            on => Change(() => Theme.ShowBorder = on)));
-
-        // ── 文字與動畫 ──
-        p.Children.Add(Section("文字與動畫"));
-        p.Children.Add(Card("字型", "島上的文字(圖示不受影響)。", FontBox()));
-        var speeds = new StackPanel { Orientation = Orientation.Horizontal };
-        AddSpeed(speeds, "快", AnimationSpeed.Fast);
-        AddSpeed(speeds, "標準", AnimationSpeed.Normal);
-        AddSpeed(speeds, "慢", AnimationSpeed.Slow);
-        p.Children.Add(Card("動畫速度", "出現、展開、收起的速度。", speeds));
-
-        // ── 我的主題 / 分享 ──
-        p.Children.Add(Section("我的主題與分享"));
-        var nameBox = new TextBox { Width = 160, Text = "", Style = (Style)FindResource(IslandTheme.SettingsTextBox) };
-        var save = new Button { Content = "存成我的主題", Margin = new Thickness(8, 0, 0, 0), Style = (Style)FindResource(IslandTheme.SettingsButton) };
-        save.Click += (_, _) => SaveAsMine(nameBox.Text);
-        var saveRow = new StackPanel { Orientation = Orientation.Horizontal };
-        saveRow.Children.Add(nameBox);
-        saveRow.Children.Add(save);
-        p.Children.Add(Card("存成我的主題", "取個名字,之後在上面的主題清單一鍵切換。", saveRow));
-
-        var share = new StackPanel { Orientation = Orientation.Horizontal };
-        var export = new Button { Content = "匯出…", Style = (Style)FindResource(IslandTheme.SettingsButton) };
-        export.Click += (_, _) => ExportTheme();
-        var import = new Button { Content = "匯入…", Margin = new Thickness(8, 0, 0, 0), Style = (Style)FindResource(IslandTheme.SettingsButton) };
-        import.Click += (_, _) => ImportTheme();
-        share.Children.Add(export);
-        share.Children.Add(import);
-        p.Children.Add(Card("匯出 / 匯入", "把目前的主題存成 .json 檔分享給別人,或匯入別人的主題。", share));
         return p;
 
         void AddSource(StackPanel panel, string label, string caption, AccentSource value)
@@ -100,6 +60,51 @@ public partial class SettingsWindow
             rb.Checked += (_, _) => Change(() => Theme.AccentSource = value, rebuild: false);
             panel.Children.Add(rb);
         }
+    }
+
+    /// <summary>「外觀」頁的進階:膠囊細節、字型、動畫速度、我的主題與分享。</summary>
+    private List<UIElement> ThemeAdvanced()
+    {
+        var p = new List<UIElement>();
+
+        // ── 膠囊 ──
+        p.Add(Section("膠囊"));
+        p.Add(Card("底色", "建議用深色,文字是白色的。", ColorRow(ThemeSettings.CapsuleSwatches, () => Theme.CapsuleColor, hex => Theme.CapsuleColor = hex), stacked: true));
+        p.Add(SliderCard("不透明度", "調低會有半透明的玻璃感。", ThemeSettings.MinOpacity * 100, 100, 1, Theme.CapsuleOpacity * 100, "%",
+            v => Change(() => Theme.CapsuleOpacity = v / 100)));
+        p.Add(SliderCard("圓角", "100% 是膠囊,0% 是圓角方形。", 0, 100, 1, Theme.Roundness * 100, "%",
+            v => Change(() => Theme.Roundness = v / 100)));
+        p.Add(ToggleCard("細邊框", "膠囊與小圓外圍的 1px 邊框(有強調色時帶色調)。", Theme.ShowBorder,
+            on => Change(() => Theme.ShowBorder = on)));
+
+        // ── 文字與動畫 ──
+        p.Add(Section("文字與動畫"));
+        p.Add(Card("字型", "島上的文字(圖示不受影響)。", FontBox()));
+        var speeds = new StackPanel { Orientation = Orientation.Horizontal };
+        AddSpeed(speeds, "快", AnimationSpeed.Fast);
+        AddSpeed(speeds, "標準", AnimationSpeed.Normal);
+        AddSpeed(speeds, "慢", AnimationSpeed.Slow);
+        p.Add(Card("動畫速度", "出現、展開、收起的速度。", speeds));
+
+        // ── 我的主題 / 分享 ──
+        p.Add(Section("我的主題與分享"));
+        var nameBox = new TextBox { Width = 160, Text = "", Style = (Style)FindResource(IslandTheme.SettingsTextBox) };
+        var save = new Button { Content = "存成我的主題", Margin = new Thickness(8, 0, 0, 0), Style = (Style)FindResource(IslandTheme.SettingsButton) };
+        save.Click += (_, _) => SaveAsMine(nameBox.Text);
+        var saveRow = new StackPanel { Orientation = Orientation.Horizontal };
+        saveRow.Children.Add(nameBox);
+        saveRow.Children.Add(save);
+        p.Add(Card("存成我的主題", "取個名字,之後在上面的主題清單一鍵切換。", saveRow));
+
+        var share = new StackPanel { Orientation = Orientation.Horizontal };
+        var export = new Button { Content = "匯出…", Style = (Style)FindResource(IslandTheme.SettingsButton) };
+        export.Click += (_, _) => ExportTheme();
+        var import = new Button { Content = "匯入…", Margin = new Thickness(8, 0, 0, 0), Style = (Style)FindResource(IslandTheme.SettingsButton) };
+        import.Click += (_, _) => ImportTheme();
+        share.Children.Add(export);
+        share.Children.Add(import);
+        p.Add(Card("匯出 / 匯入", "把目前的主題存成 .json 檔分享給別人,或匯入別人的主題。", share));
+        return p;
 
         void AddSpeed(StackPanel panel, string label, AnimationSpeed value)
         {
@@ -124,7 +129,8 @@ public partial class SettingsWindow
         Theme.Normalize();
         Save();
         _main.ApplyTheme();
-        if (rebuild) Show("主題");
+        IslandPreview.Refresh(AppearanceOwner);
+        if (rebuild) Show("外觀", keepScroll: true);
     }
 
     /// <summary>外觀和某個預設 / 我的主題完全一樣時用它的名字,否則叫「自訂」。</summary>
@@ -139,7 +145,7 @@ public partial class SettingsWindow
         Save();
         _main.ApplyTheme();
         _main.PreviewTheme();
-        Show("主題");
+        Show("外觀", keepScroll: true);
     }
 
     // ── 主題小卡 ──
@@ -217,7 +223,7 @@ public partial class SettingsWindow
             {
                 _settings.CustomThemes.Remove(t);
                 Save();
-                Show("主題");
+                Show("外觀", keepScroll: true);
             };
             menu.Items.Add(del);
             tile.ContextMenu = menu;
@@ -310,7 +316,7 @@ public partial class SettingsWindow
         _settings.CustomThemes.Add(t);
         _settings.Theme.Name = t.Name;
         Save();
-        Show("主題");
+        Show("外觀", keepScroll: true);
     }
 
     private void ExportTheme()

@@ -18,7 +18,7 @@ namespace Island.Modules.Media;
 /// 效能:完全事件驅動。系統通知「換歌 / 播放狀態 / 時間軸」改變時才更新;
 /// 進度條只有在展開且停在這個分頁、而且正在播放時,才每秒更新一次。
 /// </summary>
-public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpandAware, IIslandCompact, IIslandSettingsPage
+public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpandAware, IIslandCompact, IIslandSettingsPage, IIslandSettingsPreview
 {
     /// <summary>暫停後多久才算「沒有活動」(換歌時狀態會短暫跳動,避免膠囊閃爍)。</summary>
     private static readonly TimeSpan InactiveGrace = TimeSpan.FromSeconds(2);
@@ -109,8 +109,8 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
         grid.Children.Add(text);
         var toggle = new System.Windows.Controls.CheckBox { IsChecked = _options.Visualizer, Margin = new Thickness(16, 0, 0, 0) };
         toggle.SetResourceReference(FrameworkElement.StyleProperty, IslandTheme.SettingsToggle);
-        toggle.Checked += (_, _) => { _options.Visualizer = true; _options.Save(Host.GetModuleDataDirectory(Id)); };
-        toggle.Unchecked += (_, _) => { _options.Visualizer = false; _options.Save(Host.GetModuleDataDirectory(Id)); };
+        toggle.Checked += (_, _) => { _options.Visualizer = true; _options.Save(Host.GetModuleDataDirectory(Id)); IslandPreview.Invalidate(this); };
+        toggle.Unchecked += (_, _) => { _options.Visualizer = false; _options.Save(Host.GetModuleDataDirectory(Id)); IslandPreview.Invalidate(this); };
         System.Windows.Controls.Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
         card.Child = grid;
@@ -124,8 +124,56 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                 _options.FlowingLight = on;
                 _options.Save(Host.GetModuleDataDirectory(Id));
                 UpdateGlow();
+                IslandPreview.Invalidate(this);
             }));
         return page;
+    }
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        var c1 = System.Windows.Media.Color.FromRgb(0x6A, 0x5A, 0xCD);
+        var c2 = System.Windows.Media.Color.FromRgb(0xE0, 0x7A, 0x9A);
+        bool bars = _options.Visualizer, glow = _options.FlowingLight;
+        return
+        [
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Art(20, c1, c2), IslandPreview.Text("Sample Song", 13),
+                    bars ? IslandPreview.Bars() : IslandPreview.Glyph("\uE767", 13, accent: true)),
+                Right = () => IslandPreview.Art(20, c1, c2),
+                Caption = bars ? "正在播放時,中間長條顯示歌名,右邊小柱子跟著音樂跳" : "正在播放時,中間長條顯示歌名",
+                Seconds = 2.6,
+            },
+            new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () =>
+                {
+                    var body = IslandPreview.Row(12,
+                        IslandPreview.Art(64, c1, c2),
+                        IslandPreview.Column(6, IslandPreview.Text("Sample Song", 15, bold: true), IslandPreview.Text("Island", 12, dim: true),
+                            IslandPreview.Progress(0.4, 150),
+                            IslandPreview.Row(18, IslandPreview.Glyph("\uE892", 13), IslandPreview.Glyph("\uE769", 15), IslandPreview.Glyph("\uE893", 13))));
+                    var panel = IslandPreview.Panel("播放", body, "時間", "播放", "Shelf");
+                    if (!glow) return panel;
+                    var light = new System.Windows.Controls.Border
+                    {
+                        Margin = new Thickness(-14, -10, -14, -10),
+                        Background = new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromArgb(0x70, c1.R, c1.G, c1.B), System.Windows.Media.Colors.Transparent)
+                        { Center = new Point(0.25, 0.7), GradientOrigin = new Point(0.25, 0.7), RadiusX = 0.7, RadiusY = 0.9 },
+                    };
+                    var light2 = new System.Windows.Controls.Border
+                    {
+                        Margin = new Thickness(-14, -10, -14, -10),
+                        Background = new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromArgb(0x55, c2.R, c2.G, c2.B), System.Windows.Media.Colors.Transparent)
+                        { Center = new Point(0.8, 0.3), GradientOrigin = new Point(0.8, 0.3), RadiusX = 0.6, RadiusY = 0.8 },
+                    };
+                    return new System.Windows.Controls.Grid { Children = { light, light2, panel } };
+                },
+                Caption = glow ? "展開的播放頁,背景是用封面顏色做的流動光影" : "展開的播放頁:上一首、播放 / 暫停、下一首、進度",
+            },
+        ];
     }
 
     public bool IsCompactRelevant => _activityActive;

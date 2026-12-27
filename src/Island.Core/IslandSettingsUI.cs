@@ -117,6 +117,78 @@ public static class IslandSettingsUI
         static string Show(string v) => v.Length == 0 ? "(未設定)" : v;
     }
 
+    /// <summary>
+    /// 「進階」的展開狀態存在哪裡(外殼設定:存進 Island 的設定檔)。key = 哪一頁的進階。
+    /// 沒設定時只記在記憶體裡。
+    /// </summary>
+    public static Func<string, bool>? AdvancedIsOpen { get; set; }
+    /// <summary>見 <see cref="AdvancedIsOpen"/>。</summary>
+    public static Action<string, bool>? AdvancedSetOpen { get; set; }
+    private static readonly HashSet<string> OpenFallback = [];
+
+    /// <summary>
+    /// 收合的「進階」區塊:平常只有一列「進階 ˅(N 項)」,點了展開裡面的卡片。
+    /// key 用來記住每一頁的展開狀態(例如 "bluetooth"),下次打開設定還是一樣。
+    /// </summary>
+    public static FrameworkElement Advanced(string key, params UIElement[] items)
+    {
+        var body = new StackPanel();
+        foreach (var item in items) body.Children.Add(item);
+
+        bool open = AdvancedIsOpen?.Invoke(key) ?? OpenFallback.Contains(key);
+        var arrow = new TextBlock
+        {
+            Text = "\uE70D",
+            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 10,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 1, 0, 0),
+            RenderTransformOrigin = new Point(0.5, 0.5),
+        };
+        var label = new TextBlock { Text = "進階", FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var count = Caption($"{items.Count(i => i is not TextBlock)} 項");
+        count.Margin = new Thickness(8, 0, 0, 0);
+        count.VerticalAlignment = VerticalAlignment.Center;
+        var head = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Background = System.Windows.Media.Brushes.Transparent,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            Margin = new Thickness(2, 14, 0, 8),
+            Children = { label, arrow, count },
+            ToolTip = "顯示 / 收起比較少用到的設定",
+        };
+        label.Foreground = arrow.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xB8, 0xB8, 0xB8));
+
+        void Apply()
+        {
+            body.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            arrow.RenderTransform = new System.Windows.Media.RotateTransform(open ? 180 : 0);
+            count.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        }
+        head.MouseLeftButtonUp += (_, _) =>
+        {
+            open = !open;
+            if (AdvancedSetOpen is { } set) set(key, open);
+            else if (open) OpenFallback.Add(key);
+            else OpenFallback.Remove(key);
+            Apply();
+            if (open) head.Dispatcher.BeginInvoke(() => body.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        };
+        Apply();
+        return new StackPanel { Children = { head, body } };
+    }
+
+    /// <summary>一段的小標題(合併頁裡每個模組前面、或一頁裡分段)。</summary>
+    public static TextBlock Section(string text) => new()
+    {
+        Text = text,
+        FontSize = 13,
+        FontWeight = FontWeights.SemiBold,
+        Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xB8, 0xB8, 0xB8)),
+        Margin = new Thickness(2, 14, 0, 8),
+    };
+
     /// <summary>開關卡片。</summary>
     public static Border ToggleCard(string title, string? caption, bool value, Action<bool> changed)
     {

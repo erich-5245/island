@@ -19,7 +19,7 @@ public enum PomodoroPhase { Focus, ShortBreak, LongBreak }
 /// 效能:只在「執行中」才有每秒一次的計時器;以「結束時刻」計算剩餘時間,
 /// 電腦睡眠或計時器延遲都不會累積誤差。沒有在計時時完全不耗資源。
 /// </summary>
-public sealed class TimerModule : IslandModuleBase, IIslandActivity, IIslandExpandAware, IIslandCompact, IIslandFocus, IIslandSettingsPage
+public sealed class TimerModule : IslandModuleBase, IIslandActivity, IIslandExpandAware, IIslandCompact, IIslandFocus, IIslandSettingsPage, IIslandSettingsPreview
 {
     public static readonly TimeSpan FocusLength = TimeSpan.FromMinutes(25);
     public static readonly TimeSpan ShortBreakLength = TimeSpan.FromMinutes(5);
@@ -70,6 +70,31 @@ public sealed class TimerModule : IslandModuleBase, IIslandActivity, IIslandExpa
     public bool IsFocusing => _options.FocusMode && Mode == TimerMode.Pomodoro && Phase == PomodoroPhase.Focus
                               && State is TimerState.Running or TimerState.Paused;
 
+    public IReadOnlyList<PreviewStage> CreatePreviewStages()
+    {
+        bool focus = _options.FocusMode;
+        return
+        [
+            new()
+            {
+                Shape = PreviewShape.Expanded,
+                Center = () => IslandPreview.Panel("計時", IslandPreview.Row(18,
+                    IslandPreview.Column(4, IslandPreview.Text("5 分", 13), IslandPreview.Text("計時", 11, dim: true)),
+                    IslandPreview.Column(4, IslandPreview.AccentText("番茄鐘", 13), IslandPreview.Text("25 + 5", 11, dim: true)),
+                    IslandPreview.Column(4, IslandPreview.Text("碼表", 13), IslandPreview.Text("00:00", 11, dim: true))), "時間", "計時", "播放"),
+                Caption = "在「計時」分頁按一下開始倒數、番茄鐘或碼表",
+                Seconds = 2.4,
+            },
+            new()
+            {
+                Shape = PreviewShape.Peek,
+                Center = () => IslandPreview.Row(8, IslandPreview.Glyph("\uE916", 14, accent: true), IslandPreview.Text("專注", 13), IslandPreview.AccentText("24:12", 13), IslandPreview.Progress(0.05, 60)),
+                Right = focus ? null : () => IslandPreview.Glyph("\uE8D6", 13, accent: true),
+                Caption = focus ? "番茄鐘專注時,島上只顯示倒數,其他提示先暫停" : "倒數中,中間長條顯示剩下的時間",
+            },
+        ];
+    }
+
     public string SettingsTitle => "計時";
 
     public FrameworkElement CreateSettingsView()
@@ -89,8 +114,8 @@ public sealed class TimerModule : IslandModuleBase, IIslandActivity, IIslandExpa
         grid.Children.Add(text);
         var toggle = new System.Windows.Controls.CheckBox { IsChecked = _options.FocusMode, Margin = new Thickness(16, 0, 0, 0) };
         toggle.SetResourceReference(FrameworkElement.StyleProperty, IslandTheme.SettingsToggle);
-        toggle.Checked += (_, _) => SetFocusMode(true);
-        toggle.Unchecked += (_, _) => SetFocusMode(false);
+        toggle.Checked += (_, _) => { SetFocusMode(true); IslandPreview.Invalidate(this); };
+        toggle.Unchecked += (_, _) => { SetFocusMode(false); IslandPreview.Invalidate(this); };
         System.Windows.Controls.Grid.SetColumn(toggle, 1);
         grid.Children.Add(toggle);
         card.Child = grid;

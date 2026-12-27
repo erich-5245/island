@@ -47,7 +47,6 @@ internal sealed class LinksSettingsView : StackPanel
         stripText.Children.Add(Caption("滑鼠停在第一個捷徑小圓上,它會往外延伸,列出目前開著的程式。點一下切過去(同一個程式有好幾個視窗時,連點會輪流切換),按滑鼠中鍵關閉。"));
         sp.Children.Add(stripText);
         stripCard.Child = sp;
-        Children.Add(stripCard);
 
         // 從開著的視窗加入
         var winCard = Card();
@@ -98,7 +97,7 @@ internal sealed class LinksSettingsView : StackPanel
         _status.Margin = new Thickness(0, 8, 0, 0);
         mp.Children.Add(_status);
         moreCard.Child = mp;
-        Children.Add(moreCard);
+        Children.Add(IslandSettingsUI.Advanced("links", stripCard, moreCard));
 
         // 模組一直活著,設定頁關掉就要退訂,不然舊的頁面會留在記憶體裡、每次變動都跟著重建
         void OnItemsChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => BuildCurrent();

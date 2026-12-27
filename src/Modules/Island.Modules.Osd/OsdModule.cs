@@ -11,7 +11,7 @@ public enum OsdKind { Volume, Brightness }
 /// 連續按會延長顯示、長條即時跟著動。沒有展開畫面(不佔分頁)。
 /// 完全事件驅動,平常不耗資源。
 /// </summary>
-public sealed class OsdModule : IslandModuleBase, IIslandActivity
+public sealed class OsdModule : IslandModuleBase, IIslandActivity, IIslandSettingsPreview
 {
     private static readonly TimeSpan ShowFor = TimeSpan.FromMilliseconds(1500);
 
@@ -27,6 +27,17 @@ public sealed class OsdModule : IslandModuleBase, IIslandActivity
 
     public override string Id => "osd";
     public override string Title => "提示";
+
+    public IReadOnlyList<PreviewStage> CreatePreviewStages() =>
+    [
+        new() { Shape = PreviewShape.Hidden, Seconds = 1.2 },
+        new()
+        {
+            Shape = PreviewShape.Peek,
+            Center = () => IslandPreview.Row(10, IslandPreview.Glyph("\uE767", 14), IslandPreview.Progress(0.6, 150), IslandPreview.Text("60", 12)),
+            Caption = "按音量鍵或調亮度時,上緣出現一條長條,約 1.5 秒後收回",
+        },
+    ];
 
     public OsdKind Kind { get; private set; } = OsdKind.Volume;
     /// <summary>0~1。</summary>
