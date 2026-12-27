@@ -18,7 +18,7 @@ namespace Island.Modules.Agents;
 /// 「做完了」交給 Claude 桌面版本來就會發的通知,這裡不再跳出,只在分頁裡用灰色列出最近做完的。
 /// 隱私:log 只記數量,不記對話名稱;從不讀對話內容。
 /// </summary>
-public sealed class AgentsModule : IslandModuleBase, IIslandActivity, IIslandCompact, IIslandExpandAware
+public sealed class AgentsModule : IslandModuleBase, IIslandCompact, IIslandExpandAware
 {
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan RunningTick = TimeSpan.FromSeconds(60);
@@ -30,8 +30,7 @@ public sealed class AgentsModule : IslandModuleBase, IIslandActivity, IIslandCom
     private DispatcherTimer? _tick;
     private string _dir = "";
     private int _scanVersion;
-    private bool _wasActive;
-    private AgentActivityRow? _row;
+    private bool _wasRelevant;
     private AgentCompact? _compact;
     private AgentsView? _view;
 
@@ -41,9 +40,13 @@ public sealed class AgentsModule : IslandModuleBase, IIslandActivity, IIslandCom
     public IReadOnlyList<AgentSession> Running => _board.Running;
     public IReadOnlyList<AgentDone> RecentDone => _board.RecentDone(DateTime.Now);
 
-    public event EventHandler? ActivityChanged;
-    public bool IsActivityActive => _board.Running.Count > 0;
     public bool IsCompactRelevant => _board.Running.Count > 0;
+
+    /// <summary>
+    /// 不當成「活動」(那會把中間的日期 / 時間換掉,而 Claude 幾乎一直在跑),
+    /// 只在旁邊放一個小圓;中間沒有活動時也顯示。
+    /// </summary>
+    public bool ShowWithoutActivity => true;
 
     protected override void OnInitialize()
     {
@@ -108,7 +111,7 @@ public sealed class AgentsModule : IslandModuleBase, IIslandActivity, IIslandCom
         }
         else _tick!.Stop();
 
-        if (changed || _wasActive != IsActivityActive) Refresh();
+        if (changed || _wasRelevant != IsCompactRelevant) Refresh();
     }
 
     /// <summary>讀所有狀態檔,只留下程序還活著的。</summary>
@@ -153,16 +156,11 @@ public sealed class AgentsModule : IslandModuleBase, IIslandActivity, IIslandCom
 
     private void Refresh()
     {
-        _row?.Update();
         _compact?.Update();
         _view?.Refresh();
         int n = _board.Running.Count;
         SetBadge(n > 0 ? new IslandBadge(n.ToString(), "\uE99A") : null);   // 機器人
-        if (_wasActive != IsActivityActive)
-        {
-            _wasActive = IsActivityActive;
-            ActivityChanged?.Invoke(this, EventArgs.Empty);
-        }
+        _wasRelevant = IsCompactRelevant;   // 外殼收到 BadgeChanged 會重排小圓
     }
 
     /// <summary>跳回那個對話(只有 Claude 桌面版的對話有代號)。</summary>
@@ -177,7 +175,6 @@ public sealed class AgentsModule : IslandModuleBase, IIslandActivity, IIslandCom
         catch (Exception ex) { Host.Log($"代理:打不開對話:{ex.Message}"); }
     }
 
-    public FrameworkElement CreateActivityView() => _row ??= new AgentActivityRow(this);
     public FrameworkElement CreateCompactView() => _compact ??= new AgentCompact(this);
     public override FrameworkElement CreateExpandedView() => _view ??= new AgentsView(this);
 
@@ -244,40 +241,6 @@ internal sealed class AgentSpinner : Grid
             if (IsVisible) _rotate.BeginAnimation(RotateTransform.AngleProperty, _spin);
             else _rotate.BeginAnimation(RotateTransform.AngleProperty, null);
         };
-    }
-}
-
-/// <summary>預覽的一排:[轉圈] 名稱(等 N 個) ........ 4 分鐘。</summary>
-internal sealed class AgentActivityRow : Grid
-{
-    private readonly AgentsModule _module;
-    private readonly TextBlock _name = AgentUi.Text(13, Brushes.White, bold: true);
-    private readonly TextBlock _time = AgentUi.Text(12, AgentUi.Gray);
-
-    public AgentActivityRow(AgentsModule module)
-    {
-        _module = module;
-        VerticalAlignment = VerticalAlignment.Center;
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var spin = new AgentSpinner(13) { Margin = new Thickness(3, 0, 10, 0) };
-        Children.Add(spin);
-        SetColumn(_name, 1); Children.Add(_name);
-        _time.Margin = new Thickness(10, 0, 2, 0);
-        Typography.SetNumeralAlignment(_time, FontNumeralAlignment.Tabular);
-        SetColumn(_time, 2); Children.Add(_time);
-        IsVisibleChanged += (_, _) => { if (IsVisible) Update(); };
-        Update();
-    }
-
-    public void Update()
-    {
-        var running = _module.Running;
-        if (running.Count == 0) { _name.Text = ""; _time.Text = ""; return; }
-        var first = running[0];
-        _name.Text = running.Count == 1 ? first.Name : $"{first.Name} 等 {running.Count} 個";
-        _time.Text = AgentBoard.FormatDuration(DateTime.Now - first.Since);
     }
 }
 
