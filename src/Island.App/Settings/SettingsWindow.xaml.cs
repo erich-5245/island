@@ -31,7 +31,7 @@ public partial class SettingsWindow : Window
     private readonly IIslandSettingsPage? _updatePage;
     /// <summary>目前這頁放進來的模組設定畫面。模組會把畫面存在欄位裡,換頁 / 關視窗時要從頁面拆下來,才不會連帶抓住整個視窗。</summary>
     private readonly List<UIElement> _moduleViews = [];
-    /// <summary>「看看」為關掉的模組暫時建的實例,收起 / 換頁 / 關視窗時釋放。</summary>
+    /// <summary>「預覽」為關掉的模組暫時建的實例,收起 / 換頁 / 關視窗時釋放。</summary>
     private readonly List<IDisposable> _temporary = [];
 
     // 頁面預覽的 owner:設定改了用 IslandPreview.Invalidate / Refresh 通知
@@ -52,6 +52,18 @@ public partial class SettingsWindow : Window
         _main = main;
         _modules = modules;
         InitializeComponent();
+
+        // 固定頁首的右邊跟底下卡片對齊(底下有捲軸時要讓出捲軸的寬度)
+        void AlignHead()
+        {
+            double bar = Scroller.ActualWidth - Scroller.ViewportWidth;
+            if (bar < 0 || double.IsNaN(bar)) bar = 0;
+            var m = PageHead.Margin;
+            double right = 20 + bar;   // bar = 捲軸 + 內距 10
+            if (Math.Abs(m.Right - right) > 0.5) PageHead.Margin = new Thickness(m.Left, m.Top, right, m.Bottom);
+        }
+        Scroller.ScrollChanged += (_, _) => AlignHead();
+        Scroller.SizeChanged += (_, _) => AlignHead();
 
         // 預覽用目前的島尺寸;「進階」的展開狀態存進設定檔。
         // 這兩個是靜態的掛鉤,只抓設定物件(活得跟 App 一樣久),不抓這個視窗,關掉後視窗才能被回收。
@@ -165,8 +177,16 @@ public partial class SettingsWindow : Window
         var page = _pages.First(p => p.Title == title);
         double offset = Scroller.VerticalOffset;
         ReleasePage();
-        Page.Children.Add(Heading(title));
-        Page.Children.Add(page.Build());
+        PageHead.Children.Add(Heading(title));
+        var body = page.Build();
+        // 頁首的預覽搬到固定區,底下捲動時還看得到
+        if (LeadPreview(body) is { } lead)
+        {
+            lead.Parent.Children.Remove(lead.Preview);
+            lead.Preview.Margin = new Thickness(0, 0, 0, 2);
+            PageHead.Children.Add(lead.Preview);
+        }
+        Page.Children.Add(body);
         if (keepScroll) Dispatcher.BeginInvoke(() => Scroller.ScrollToVerticalOffset(offset), System.Windows.Threading.DispatcherPriority.Loaded);
         else Scroller.ScrollToTop();
     }
@@ -184,6 +204,20 @@ public partial class SettingsWindow : Window
         _temporary.Clear();
         _anchors.Clear();
         Page.Children.Clear();
+        PageHead.Children.Clear();
+    }
+
+    /// <summary>頁面最前面的預覽(可能包在幾層 StackPanel 裡);時間頁自己的預覽卡用 Tag 標記。</summary>
+    private static (Panel Parent, FrameworkElement Preview)? LeadPreview(UIElement root)
+    {
+        var e = root;
+        for (int depth = 0; depth < 4 && e is Panel panel && panel.Children.Count > 0; depth++)
+        {
+            var first = panel.Children[0];
+            if (first is IslandPreview or FrameworkElement { Tag: "island-preview" }) return (panel, (FrameworkElement)first);
+            e = first;
+        }
+        return null;
     }
 
     protected override void OnClosed(EventArgs e)
@@ -513,7 +547,7 @@ public partial class SettingsWindow : Window
 
         // 模組(= 分頁順序)
         page.Children.Add(Anchor("模組"));
-        page.Children.Add(Caption("這裡的順序就是島上分頁的順序:按住一列上下拖曳就能調整,馬上套用。關掉的模組不會載入(也不會佔分頁),開關要重新啟動後套用。按「看看」可以先看它在島上長什麼樣子。"));
+        page.Children.Add(Caption("這裡的順序就是島上分頁的順序:按住一列上下拖曳就能調整,馬上套用。關掉的模組不會載入(也不會佔分頁),開關要重新啟動後套用。按「預覽」可以先看它在島上長什麼樣子。"));
         page.Children.Add(new Border { Height = 10 });
         var list = new StackPanel();
         page.Children.Add(list);
@@ -568,7 +602,7 @@ public partial class SettingsWindow : Window
             var host = new Border { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 10, 0, 0) };
             if (typeof(IIslandSettingsPreview).IsAssignableFrom(d.ModuleType))
             {
-                var look = new Button { Content = "看看", Margin = new Thickness(0, 0, 12, 0), Style = (Style)FindResource(IslandTheme.SettingsButton), ToolTip = "看它在島上長什麼樣子" };
+                var look = new Button { Content = "預覽", Margin = new Thickness(0, 0, 12, 0), Style = (Style)FindResource(IslandTheme.SettingsButton), ToolTip = "看它在島上長什麼樣子" };
                 look.Click += (_, _) =>
                 {
                     if (host.Visibility == Visibility.Visible)
@@ -577,7 +611,7 @@ public partial class SettingsWindow : Window
                         host.Tag = null;
                         host.Child = null;   // Unloaded:停掉動畫
                         host.Visibility = Visibility.Collapsed;
-                        look.Content = "看看";
+                        look.Content = "預覽";
                         return;
                     }
                     if (LookPreview(d, out var temporary) is not { } preview) return;
@@ -628,7 +662,7 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// 「看看」的預覽:模組有載入就用它;沒載入(關掉的)就暫時建一個只拿預覽用,不呼叫 Initialize,收起時釋放。
+    /// 「預覽」的預覽:模組有載入就用它;沒載入(關掉的)就暫時建一個只拿預覽用,不呼叫 Initialize,收起時釋放。
     /// </summary>
     private IslandPreview? LookPreview(DiscoveredModule d, out IDisposable? temporary)
     {
@@ -706,7 +740,7 @@ public partial class SettingsWindow : Window
         p.Children.Add(Step("3", "挑一個主題", "顏色、圓角、字型都可以換,也能存成自己的主題分享給別人。", "挑主題 →", () => Navigate("主題")));
 
         p.Children.Add(Section("還可以"));
-        p.Children.Add(Caption("· 把檔案、文字、網址、圖片拖到島上暫放(Shelf)\n· 設定 →「捷徑」加常用程式,標星號變成小圓,或按 Ctrl+Alt+1…9\n· 設定 →「排列與模組」打開 行程提醒、剪貼簿紀錄、系統監看(按「看看」先看長怎樣)\n· 番茄鐘專注時,島只顯示倒數"));
+        p.Children.Add(Caption("· 把檔案、文字、網址、圖片拖到島上暫放(Shelf)\n· 設定 →「捷徑」加常用程式,標星號變成小圓,或按 Ctrl+Alt+1…9\n· 設定 →「排列與模組」打開 行程提醒、剪貼簿紀錄、系統監看(按「預覽」先看長怎樣)\n· 番茄鐘專注時,島只顯示倒數"));
         var done = new Button { Content = "開始使用", Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Style = (Style)FindResource(IslandTheme.SettingsAccentButton) };
         done.Click += (_, _) => Close();
         p.Children.Add(done);

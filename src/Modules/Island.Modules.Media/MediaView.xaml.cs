@@ -10,14 +10,18 @@ public partial class MediaView : UserControl
     private readonly ImageBrush _artBrush = new() { Stretch = Stretch.UniformToFill };
     private readonly Brush _artPlaceholder;
 
-    internal MediaView(MediaModule module)
+    private readonly MediaSnapshot? _sample;
+
+    /// <param name="sample">設定頁預覽用的假資料;有給就只顯示它,不讀真正在播的內容。</param>
+    internal MediaView(MediaModule module, MediaSnapshot? sample = null)
     {
         _module = module;
+        _sample = sample;
         InitializeComponent();
         _artPlaceholder = Art.Background;
         // 進度條寬度跟著軌道寬度走
-        ((FrameworkElement)ProgressFill.Parent).SizeChanged += (_, _) => UpdateProgress(_module.Current);
-        Update(module.Current);
+        ((FrameworkElement)ProgressFill.Parent).SizeChanged += (_, _) => UpdateProgress(_sample ?? _module.Current);
+        Update(sample ?? module.Current);
     }
 
     public void Update(MediaSnapshot s)

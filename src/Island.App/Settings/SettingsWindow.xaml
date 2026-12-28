@@ -41,24 +41,28 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- 左側選單(模組頁一多就會超出視窗高度,所以可以捲動) -->
-        <ScrollViewer Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="0,0,2,0">
+        <ScrollViewer Grid.RowSpan="3" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="0,0,2,0">
             <StackPanel x:Name="Nav" Margin="12,16,6,12">
                 <TextBlock Text="Island" FontSize="18" FontWeight="SemiBold" Margin="12,0,0,14" />
             </StackPanel>
         </ScrollViewer>
 
+        <!-- 頁首:標題和預覽固定在上面,不跟著捲(換底下的設定時一直看得到預覽) -->
+        <StackPanel x:Name="PageHead" Grid.Column="1" Margin="12,18,30,0" />
+
         <!-- 內容 -->
-        <ScrollViewer x:Name="Scroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
-            <StackPanel x:Name="Page" Margin="12,18,20,20" />
+        <ScrollViewer x:Name="Scroller" Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+            <StackPanel x:Name="Page" Margin="12,8,20,20" />
         </ScrollViewer>
 
         <!-- 需要重新啟動時出現 -->
-        <Border x:Name="RestartBar" Grid.Column="1" Grid.Row="1" Margin="12,0,26,14" Padding="16,10"
+        <Border x:Name="RestartBar" Grid.Column="1" Grid.Row="2" Margin="12,0,26,14" Padding="16,10"
                 CornerRadius="10" Background="{DynamicResource Island.AccentDim}" Visibility="Collapsed">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="重新啟動 Island" Style="{StaticResource Island.Settings.AccentButton}"

@@ -41,7 +41,7 @@ public sealed class PreviewStage
 }
 
 /// <summary>
-/// 選用介面:模組在設定頁上方(或「排列與模組」的「看看」)顯示的迷你島預覽。
+/// 選用介面:模組在設定頁上方(或「排列與模組」的「預覽」)顯示的迷你島預覽。
 /// 內容一律用假資料,不要讀使用者真的歌名、通知、行程。
 /// </summary>
 public interface IIslandSettingsPreview
@@ -90,7 +90,7 @@ public sealed class IslandPreview : Border
 
     /// <param name="stages">產生要播的幾段(每次播放重新呼叫)。</param>
     /// <param name="owner">設定改了時用 <see cref="Invalidate"/>(owner) 讓這個預覽重播;通常傳模組本身。</param>
-    /// <param name="title">卡片標題;null = 不顯示標題列(例如「看看」裡)。</param>
+    /// <param name="title">卡片標題;null = 不顯示標題列(例如「預覽」裡)。</param>
     public IslandPreview(Func<IReadOnlyList<PreviewStage>> stages, object? owner = null, string? title = "預覽")
     {
         _source = stages;
@@ -176,7 +176,7 @@ public sealed class IslandPreview : Border
             Stop();
             StopAnimations();
             Unregister(this);
-            // 放掉假內容(收起「看看」、換頁、關掉設定視窗後不留著)
+            // 放掉假內容(收起「預覽」、換頁、關掉設定視窗後不留著)
             _content.Content = null;
             _left.Child = null;
             _right.Child = null;
@@ -543,17 +543,19 @@ public sealed class IslandPreview : Border
     /// <summary>展開面板上方的假分頁列,current = 選中的那個。</summary>
     public static StackPanel Tabs(string current, params string[] tabs)
     {
-        var p = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 8) };
+        // 和島上展開時的分頁列一樣:24 高、圓角 12、左右 10 的內距,沒選到的是灰字
+        var p = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         foreach (var t in tabs)
         {
             var label = Text(t, 11.5);
-            var b = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 2, 9, 2), Margin = new Thickness(2, 0, 2, 0), Child = label };
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var b = new Border { CornerRadius = new CornerRadius(12), Height = 24, Padding = new Thickness(10, 0, 10, 0), Child = label };
             if (t == current)
             {
                 b.SetResourceReference(Border.BackgroundProperty, IslandTheme.AccentDim);
                 label.SetResourceReference(TextBlock.ForegroundProperty, IslandTheme.AccentSoft);
             }
-            else label.Opacity = 0.6;
+            else label.Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0x9A));
             p.Children.Add(b);
         }
         return p;
@@ -562,10 +564,23 @@ public sealed class IslandPreview : Border
     /// <summary>展開面板:上面分頁列,下面內容。</summary>
     public static DockPanel Panel(string tab, FrameworkElement body, params string[] tabs)
     {
-        var d = new DockPanel { LastChildFill = true };
+        // 版面照島上的展開畫面:分頁列(右邊有設定齒輪)外距 10,8,10,0;內容外距 12,6,12,10
+        var d = new DockPanel { LastChildFill = true, Margin = new Thickness(0.01, 0, 0, 0) };
+        var row = new Grid { Height = 24, Margin = new Thickness(10, 8, 10, 0) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
         var strip = Tabs(tab, tabs.Length == 0 ? [tab] : tabs);
-        DockPanel.SetDock(strip, Dock.Top);
-        d.Children.Add(strip);
+        Grid.SetColumn(strip, 1);
+        row.Children.Add(strip);
+        var gear = Glyph("\uE713", 12);
+        gear.Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0x8A, 0x8A));
+        gear.HorizontalAlignment = HorizontalAlignment.Center;
+        Grid.SetColumn(gear, 2);
+        row.Children.Add(gear);
+        DockPanel.SetDock(row, Dock.Top);
+        d.Children.Add(row);
+        body.Margin = new Thickness(12, 6, 12, 10);
         d.Children.Add(body);
         return d;
     }

@@ -131,18 +131,15 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
 
     public IReadOnlyList<PreviewStage> CreatePreviewStages()
     {
-        var c1 = System.Windows.Media.Color.FromRgb(0x6A, 0x5A, 0xCD);
-        var c2 = System.Windows.Media.Color.FromRgb(0xE0, 0x7A, 0x9A);
+        // 直接用島上真正的畫面(長條、展開的播放頁),只是餵假資料;不讀現在真正在播的歌
         bool bars = _options.Visualizer, glow = _options.FlowingLight;
         return
         [
             new()
             {
                 Shape = PreviewShape.Peek,
-                Center = () => IslandPreview.Row(8, IslandPreview.Art(20, c1, c2), IslandPreview.Text("Sample Song", 13),
-                    bars ? IslandPreview.Bars() : IslandPreview.Glyph("\uE767", 13, accent: true)),
-                Right = () => IslandPreview.Art(20, c1, c2),
-                Caption = bars ? "正在播放時,中間長條顯示歌名,右邊小柱子跟著音樂跳" : "正在播放時,中間長條顯示歌名",
+                Center = () => new MediaActivityView(SampleSnapshot(), bars),
+                Caption = bars ? "正在播放時,中間長條顯示歌名,右邊小柱子跟著聲音跳" : "正在播放時,中間長條顯示歌名",
                 Seconds = 2.6,
             },
             new()
@@ -150,30 +147,45 @@ public sealed class MediaModule : IslandModuleBase, IIslandActivity, IIslandExpa
                 Shape = PreviewShape.Expanded,
                 Center = () =>
                 {
-                    var body = IslandPreview.Row(12,
-                        IslandPreview.Art(64, c1, c2),
-                        IslandPreview.Column(6, IslandPreview.Text("Sample Song", 15, bold: true), IslandPreview.Text("Island", 12, dim: true),
-                            IslandPreview.Progress(0.4, 150),
-                            IslandPreview.Row(18, IslandPreview.Glyph("\uE892", 13), IslandPreview.Glyph("\uE769", 15), IslandPreview.Glyph("\uE893", 13))));
-                    var panel = IslandPreview.Panel("播放", body, "時間", "播放", "Shelf");
-                    if (!glow) return panel;
-                    var light = new System.Windows.Controls.Border
-                    {
-                        Margin = new Thickness(-14, -10, -14, -10),
-                        Background = new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromArgb(0x70, c1.R, c1.G, c1.B), System.Windows.Media.Colors.Transparent)
-                        { Center = new Point(0.25, 0.7), GradientOrigin = new Point(0.25, 0.7), RadiusX = 0.7, RadiusY = 0.9 },
-                    };
-                    var light2 = new System.Windows.Controls.Border
-                    {
-                        Margin = new Thickness(-14, -10, -14, -10),
-                        Background = new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromArgb(0x55, c2.R, c2.G, c2.B), System.Windows.Media.Colors.Transparent)
-                        { Center = new Point(0.8, 0.3), GradientOrigin = new Point(0.8, 0.3), RadiusX = 0.6, RadiusY = 0.8 },
-                    };
-                    return new System.Windows.Controls.Grid { Children = { light, light2, panel } };
+                    var sample = SampleSnapshot();
+                    var view = new MediaView(this, sample) { IsHitTestVisible = false };   // 預覽裡按了也不會真的切歌、調音量
+                    view.ShowVolume(0.6f, muted: false, available: true);
+                    // 光影只畫顏色不流動(預覽一直停在這一段,不要一直耗 CPU)
+                    view.SetGlow(glow && System.Windows.SystemParameters.ClientAreaAnimation, expanded: false, playing: false, sample);
+                    return IslandPreview.Panel("播放", view, "時間", "播放", "Shelf");
                 },
-                Caption = glow ? "展開的播放頁,背景是用封面顏色做的流動光影" : "展開的播放頁:上一首、播放 / 暫停、下一首、進度",
+                Caption = glow ? "展開的播放頁,背景是用封面顏色做的流動光影" : "展開的播放頁:上一首、播放 / 暫停、下一首、進度、音量",
             },
         ];
+    }
+
+    /// <summary>預覽用的假歌:漸層封面、假歌名。</summary>
+    private static MediaSnapshot SampleSnapshot()
+    {
+        var c1 = System.Windows.Media.Color.FromRgb(0x6A, 0x5A, 0xCD);
+        var c2 = System.Windows.Media.Color.FromRgb(0xE0, 0x7A, 0x9A);
+        var art = new System.Windows.Media.DrawingImage(new System.Windows.Media.GeometryDrawing(
+            new System.Windows.Media.LinearGradientBrush(c1, c2, 45), null,
+            new System.Windows.Media.RectangleGeometry(new Rect(0, 0, 64, 64))));
+        art.Freeze();
+        return new MediaSnapshot
+        {
+            HasSession = true,
+            AppName = "Spotify",
+            Title = "Sample Song",
+            Artist = "Island",
+            Thumbnail = art,
+            AlbumColor = c1,
+            AlbumPalette = [c1, c2, System.Windows.Media.Color.FromRgb(0x3A, 0x7B, 0xD5)],
+            IsPlaying = true,
+            CanPrevious = true,
+            CanNext = true,
+            CanPlayPause = true,
+            CanSeek = true,
+            Position = TimeSpan.FromSeconds(84),
+            Duration = TimeSpan.FromSeconds(210),
+            PositionUpdatedAt = DateTimeOffset.Now,
+        };
     }
 
     public bool IsCompactRelevant => _activityActive;
