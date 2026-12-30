@@ -87,7 +87,7 @@ dotnet build -c Release
 %LOCALAPPDATA%\Island\plugins\Hello\
 ```
 
-一個外掛一個資料夾。Island 設定 →「模組」最下面有「打開外掛資料夾」。不用複製 `Island.Core.dll`、`Microsoft.Windows.SDK.NET.dll`、`WinRT.Runtime.dll`，Island 本身就有。
+一個外掛一個資料夾。Island 設定 →「排列與模組」→「進階」裡有「打開外掛資料夾」。不用複製 `Island.Core.dll`、`Microsoft.Windows.SDK.NET.dll`、`WinRT.Runtime.dll`，Island 本身就有。
 
 範例的 csproj 有一個 `DeployToIsland` target，會自動做這一步：
 
@@ -97,7 +97,7 @@ dotnet build samples\Island.Modules.Countdown -c Release -p:DeployToIsland=true
 
 **5. 重新啟動 Island**
 
-模組會出現在分頁列，也會出現在設定 →「模組」（標示「外掛」，可以關掉）。沒有載入的話，同一頁的「外掛」區塊會寫原因，`%LOCALAPPDATA%\Island\island.log` 也有紀錄。
+模組會出現在分頁列，也會出現在設定 →「排列與模組」的模組清單（標示「外掛」，可以關掉）。沒有載入的話，同一頁上方「有外掛沒有載入」會寫原因，`%LOCALAPPDATA%\Island\island.log` 也有紀錄。
 
 ## 模組能做什麼
 
